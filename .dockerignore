@@ -1,0 +1,32 @@
+# Keep the build context small and never send secrets or local data into an image.
+.git
+**/node_modules
+**/dist
+**/.next
+**/build
+**/coverage
+**/*.log
+**/*.tsbuildinfo
+.dev-db
+.npm-lock
+**/uploads
+secrets
+
+# Secrets: pass these at run time (env_file / mounted files), never bake them in
+**/.env
+**/.env.*
+!**/.env.example
+**/*firebase-service-account*.json
+**/google-services.json
+**/local.properties
+
+# Not needed by the server images
+apps/mobile/*
+!apps/mobile/package.json
+docs
+scripts
+apps/api/scripts
+apps/api/test
+Dockerfile
+docker-compose*.yml
+.dockerignore
