@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_turn_name">आपकी बारी और लाइन में बदलाव</string>
+    <string name="channel_turn_description">बारी आने पर, पास आने पर और सैलून के बुलावा बदलने पर सूचना।</string>
+    <string name="channel_default_name">अन्य अपडेट</string>
+    <string name="channel_default_description">रेटिंग, नतीजे और सैलून के अपडेट।</string>
+</resources>

@@ -1,0 +1,957 @@
+// QCut data model — docs/PRD.md §5 (v0.4). Engine snapshot ↔ rows mapping: docs/API.md "DB mapping".
+//
+// Conventions
+// - Instants are timestamptz (DateTime). The shared engine uses epoch ms; convert at the boundary.
+// - Business dates are IST "YYYY-MM-DD" strings (QueueDay.businessDate).
+// - Enum values match @qcut/shared/types exactly.
+// - Personal data (names, notes, phone, join location) lives only in purgeable columns and the sealed
+//   log. QueueEvent.payload and AuditLog hold IDs, hashes and non-personal values only (BR-22).
+// - Raw SQL in the init migration (Prisma can't express these):
+//     * partial unique index: one active entry per customer (BR-11 / I5)
+//     * SealedRecord append-only triggers (ADM-09)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------- Enums
+
+enum UserRole {
+  CUSTOMER
+  OWNER
+}
+
+enum AdminRole {
+  SUPER_ADMIN
+  AGENT
+}
+
+enum AdminCapability {
+  COMPLIANCE_READER
+}
+
+enum UserStatus {
+  ACTIVE
+  BLOCKED
+  DELETED
+}
+
+enum FallbackChannel {
+  WHATSAPP
+  SMS
+  NONE
+}
+
+enum OtpChannel {
+  WHATSAPP
+  SMS
+}
+
+enum OtpPurpose {
+  LOGIN
+  PIN_RESET
+  DRAFT_ACCEPT
+  DELETION_REQUEST
+}
+
+enum Platform {
+  android
+  ios
+  web
+}
+
+enum SalonType {
+  MALE
+  FEMALE
+  UNISEX
+}
+
+enum SalonStatus {
+  DRAFT
+  SUBMITTED
+  VERIFIED
+  CHANGES_REQUESTED
+  REJECTED
+  SUSPENDED
+  ARCHIVED
+}
+
+enum PinSource {
+  OWNER
+  AGENT
+}
+
+enum QueueDayStatus {
+  OPEN
+  CLOSING
+  CLOSED
+}
+
+enum CloseReason {
+  SERVE_REMAINING
+  OWNER_NOW
+  AUTO_CLOSE
+  CUTOVER
+  ADMIN
+}
+
+/// PRD v0.5 (D-40): a chair is never reserved for anyone; a call never binds a chair.
+enum ChairState {
+  FREE
+  BUSY
+}
+
+enum EntrySource {
+  APP
+  WALK_IN
+}
+
+enum EntryState {
+  WAITING
+  NEAR
+  SERVING
+  COMPLETED
+  MISSED
+  REMOVED
+  LEFT
+}
+
+enum LocationTrust {
+  VERIFIED
+  APPROXIMATE
+}
+
+enum TrustReason {
+  OK
+  POOR_ACCURACY
+  MOCK_LOCATION
+  NO_FIX
+  STALE_FIX
+  WALK_IN
+}
+
+enum ArrivalTrust {
+  VERIFIED
+  UNCONFIRMED
+  OWNER_CONFIRMED
+}
+
+enum RemovalReason {
+  OTHER
+  CUSTOMER_REQUEST
+  DUPLICATE
+  SERVICE_UNAVAILABLE
+  NOT_ELIGIBLE
+  MISCONDUCT
+  WALKED_OUT
+  DAY_CLOSED
+  ADMIN
+}
+
+enum LeftReason {
+  LEAVE
+  GIVE_UP
+  ACCOUNT_DELETED
+}
+
+enum RestrictionReason {
+  AUTO
+  ADMIN
+}
+
+enum ConfigScope {
+  GLOBAL
+  SALON
+}
+
+enum ConfigSource {
+  ADMIN
+  OWNER
+}
+
+enum ActorType {
+  CUSTOMER
+  OWNER
+  ADMIN
+  SYSTEM
+}
+
+enum NotificationChannel {
+  PUSH
+  SILENT_PUSH
+  WHATSAPP
+  SMS
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  DELIVERED
+  ACKED
+  FAILED
+  CANCELLED
+}
+
+enum NotificationPriority {
+  HIGH
+  NORMAL
+  SILENT
+}
+
+enum ComplianceRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CLOSED
+}
+
+enum DeletionRequestStatus {
+  PENDING
+  DONE
+  REJECTED
+}
+
+// ---------------------------------------------------------------- Identity (AUTH, L1, L2)
+
+/// One phone = one role, chosen once (§2.1). On deletion `phone` is replaced by a tombstone and a
+/// RoleBinding keeps the phone hash → role for 30 days (L2).
+model User {
+  id              String          @id @default(cuid())
+  phone           String          @unique
+  role            UserRole
+  displayName     String?
+  language        String          @default("bn")
+  status          UserStatus      @default(ACTIVE)
+  blockedReason   String?
+  consentVersion  String?
+  consentAt       DateTime?
+  fallbackChannel FallbackChannel @default(NONE)
+  ageConfirmedAt  DateTime?
+  /// OTP channel that last worked for this number (tried first, AUTH-02).
+  lastOtpChannel  OtpChannel?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  deletedAt       DateTime?
+
+  devices       Device[]
+  salon         Salon?            @relation("SalonOwner")
+  entries       QueueEntry[]      @relation("CustomerEntries")
+  misses        Miss[]
+  restrictions  JoinRestriction[]
+  feedback      Feedback[]
+  notifications Notification[]
+  joinAttempts  JoinAttempt[]
+}
+
+/// L2: role bound to the phone (hash) for 30 days after account deletion.
+model RoleBinding {
+  id        String   @id @default(cuid())
+  phoneHash String   @unique
+  role      UserRole
+  until     DateTime
+  createdAt DateTime @default(now())
+
+  @@index([until])
+}
+
+/// A signed-in app device (owner ≤ 2, customer ≤ 1). Owner presence = heartbeat or ping ack (BR-16).
+model Device {
+  id               String    @id @default(cuid())
+  userId           String
+  /// Client-generated stable id.
+  deviceId         String
+  platform         Platform
+  name             String?
+  appVersion       String?
+  pushToken        String?
+  /// Rotating refresh token (sha-256), idle lifetime auth.refresh_idle_days.
+  refreshTokenHash String?
+  refreshExpiresAt DateTime?
+  lastSeenAt       DateTime  @default(now())
+  lastHeartbeatAt  DateTime?
+  lastPingAckAt    DateTime?
+  boardMode        Boolean   @default(false)
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, deviceId])
+  @@index([refreshTokenHash])
+}
+
+/// OTP challenge (6 digits, 5 min). Purged after 24 h (§10.2).
+model OtpChallenge {
+  id         String     @id @default(cuid())
+  phone      String
+  purpose    OtpPurpose
+  channel    OtpChannel
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int        @default(0)
+  sends      Int        @default(1)
+  lastSentAt DateTime   @default(now())
+  consumedAt DateTime?
+  createdAt  DateTime   @default(now())
+
+  @@index([phone, createdAt])
+  @@index([createdAt])
+}
+
+/// Every OTP send (caps per phone / IP / global; cost metering). Hashes only.
+model OtpSend {
+  id          String     @id @default(cuid())
+  challengeId String
+  phoneHash   String
+  ipHash      String?
+  channel     OtpChannel
+  delivered   Boolean?
+  costPaise   Int?
+  at          DateTime   @default(now())
+
+  @@index([phoneHash, at])
+  @@index([ipHash, at])
+  @@index([at])
+}
+
+/// Admin-web staff (ADM-08): email + password + TOTP, 30-min idle timeout.
+model AdminUser {
+  id            String            @id @default(cuid())
+  email         String            @unique
+  passwordHash  String
+  /// Encrypted TOTP secret.
+  totpSecretEnc String?
+  role          AdminRole
+  capabilities  AdminCapability[]
+  active        Boolean           @default(true)
+  lastLoginAt   DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  sessions    AdminSession[]
+  draftSalons Salon[]        @relation("AgentDrafts")
+}
+
+model AdminSession {
+  id               String    @id @default(cuid())
+  adminId          String
+  refreshTokenHash String
+  lastSeenAt       DateTime  @default(now())
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  admin AdminUser @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([refreshTokenHash])
+}
+
+/// Account deletion requests from the in-app flow or the public web form (AUTH-04, Play policy).
+model DeletionRequest {
+  id          String                @id @default(cuid())
+  phoneHash   String
+  userId      String?
+  source      String // APP | WEB
+  reason      String?
+  status      DeletionRequestStatus @default(PENDING)
+  createdAt   DateTime              @default(now())
+  processedAt DateTime?
+
+  @@index([status])
+}
+
+// ---------------------------------------------------------------- Reference data (ADM-07)
+
+model City {
+  id        String  @id @default(cuid())
+  name      String
+  nameBn    String?
+  centerLat Float
+  centerLng Float
+  radiusKm  Float
+  enabled   Boolean @default(true)
+
+  zones Zone[]
+}
+
+model Zone {
+  id      String  @id @default(cuid())
+  cityId  String
+  code    String  @unique
+  name    String
+  enabled Boolean @default(false)
+
+  city  City   @relation(fields: [cityId], references: [id])
+  areas Area[]
+}
+
+model Area {
+  id          String  @id @default(cuid())
+  zoneId      String
+  name        String
+  nameBn      String?
+  pinCode     String
+  centroidLat Float
+  centroidLng Float
+  enabled     Boolean @default(true)
+
+  zone   Zone    @relation(fields: [zoneId], references: [id])
+  salons Salon[]
+
+  @@index([zoneId])
+  @@index([pinCode])
+}
+
+model ServiceTemplate {
+  id          String    @id @default(cuid())
+  code        String
+  salonType   SalonType
+  name        String
+  nameBn      String?
+  nameHi      String?
+  durationMin Int
+  queueable   Boolean   @default(true)
+  sortOrder   Int       @default(0)
+  active      Boolean   @default(true)
+
+  @@unique([salonType, code])
+}
+
+model FeedbackTag {
+  id        String     @id @default(cuid())
+  code      String     @unique
+  salonType SalonType?
+  label     String
+  labelBn   String?
+  labelHi   String?
+  active    Boolean    @default(true)
+}
+
+/// Read-only in the admin (template text comes from code; DLT / WhatsApp ids are recorded here).
+model NotificationTemplate {
+  id                   String              @id @default(cuid())
+  code                 String
+  channel              NotificationChannel
+  language             String
+  text                 String
+  dltTemplateId        String?
+  whatsappTemplateName String?
+  updatedAt            DateTime            @updatedAt
+
+  @@unique([code, channel, language])
+}
+
+// ---------------------------------------------------------------- Salons (SAL, ADM-03, ADM-04)
+
+model Salon {
+  id                  String      @id @default(cuid())
+  /// QC-XXXXX
+  code                String      @unique
+  ownerUserId         String?     @unique
+  createdByAgentId    String?
+  /// Agent draft: hash of the owner's phone; the owner accepts with OTP on that phone (SAL-01).
+  draftOwnerPhoneHash String?
+  draftOwnerPhoneLast2 String?
+  acceptedAt          DateTime?
+  name                String
+  type                SalonType
+  address             String
+  areaId              String
+  pinCode             String
+  /// On-site pin (≤ 50 m), QCut data (MAP-01).
+  lat                 Float?
+  lng                 Float?
+  pinAccuracyM        Float?
+  pinSource           PinSource?
+  pinCapturedAt       DateTime?
+  phone               String?
+  showPhone           Boolean     @default(false)
+  privacyBoard        Boolean     @default(false)
+  womenKidsOnly       Boolean     @default(false)
+  /// HoursRange[] (shared/time.ts), validated against the cutover.
+  hours               Json        @default("[]")
+  /// Business date the owner marked "Closed today".
+  closedTodayDate     String?
+  closedTodayReason   String?
+  chairsTotal         Int
+  ownerPinHash        String?
+  status              SalonStatus @default(DRAFT)
+  statusNote          String?
+  submittedAt         DateTime?
+  verifiedAt          DateTime?
+  suspendedAt         DateTime?
+  archivedAt          DateTime?
+  /// Profile and photos purged 30 days after archive (§10.2).
+  purgeAfter          DateTime?
+  ratingAvg           Float?
+  ratingCount         Int         @default(0)
+  /// Learned per-person minutes (BR-15), null until 8 samples.
+  learnedMinutes      Int?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  owner     User?        @relation("SalonOwner", fields: [ownerUserId], references: [id])
+  createdBy AdminUser?   @relation("AgentDrafts", fields: [createdByAgentId], references: [id])
+  area      Area         @relation(fields: [areaId], references: [id])
+  photos    SalonPhoto[]
+  services  Service[]
+  queueDays QueueDay[]
+  misses    Miss[]
+  feedback  Feedback[]
+
+  @@index([status])
+  @@index([areaId])
+  @@index([lat, lng])
+  @@index([draftOwnerPhoneHash])
+  @@index([createdByAgentId])
+}
+
+model SalonPhoto {
+  id          String   @id @default(cuid())
+  salonId     String
+  storageKey  String
+  isShopFront Boolean  @default(false)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  salon Salon @relation(fields: [salonId], references: [id], onDelete: Cascade)
+
+  @@index([salonId])
+}
+
+model Service {
+  id           String  @id @default(cuid())
+  salonId      String
+  templateCode String?
+  name         String
+  durationMin  Int
+  /// "from ₹" price in rupees.
+  priceFrom    Int?
+  queueable    Boolean @default(true)
+  sortOrder    Int     @default(0)
+  active       Boolean @default(true)
+
+  salon Salon @relation(fields: [salonId], references: [id], onDelete: Cascade)
+
+  @@index([salonId])
+}
+
+// ---------------------------------------------------------------- Queue (§7) — engine snapshot rows
+
+/// One per salon per business date (BR-01). Every command locks this row (SELECT … FOR UPDATE).
+model QueueDay {
+  id                   String         @id @default(cuid())
+  salonId              String
+  /// IST business date "YYYY-MM-DD" (cutover to cutover).
+  businessDate         String
+  status               QueueDayStatus @default(OPEN)
+  salonType            SalonType
+  salonLat             Float
+  salonLng             Float
+  onlineJoins          Boolean        @default(true)
+  breakUntil           DateTime?
+  chairsTotal          Int
+  activeChairs         Int
+  nextTokenNo          Int            @default(1)
+  // ---- presence (BR-16)
+  ownerLastPresenceAt  DateTime
+  frozenSince          DateTime?
+  presencePingSentAt   DateTime?
+  lastOwnerActionAt    DateTime
+  staleNotifiedAt      DateTime?
+  // ---- lifecycle (BR-01, BR-02)
+  openedAt             DateTime
+  closesAt             DateTime?
+  afterHoursNotifiedAt DateTime?
+  /// End of this business day: forced close.
+  cutoverAt            DateTime
+  closingDeadline      DateTime?
+  closedAt             DateTime?
+  closeReason          CloseReason?
+  /// UndoRecord[] (engine/types.ts): recent undoable owner transitions.
+  undos                Json           @default("[]")
+  lastCommitCalls      String[]
+  autoCall             Boolean        @default(true)
+  /// Engine `updatedAt` (time of the last committed command).
+  engineUpdatedAt      DateTime
+  version              Int            @default(1)
+  /// Earliest pending timer (computeTimers); the sweeper selects rows with nextTimerAt <= now().
+  nextTimerAt          DateTime?
+  createdAt            DateTime       @default(now())
+
+  salon    Salon        @relation(fields: [salonId], references: [id])
+  chairs   Chair[]
+  entries  QueueEntry[]
+  events   QueueEvent[]
+  commands CommandLog[]
+
+  @@unique([salonId, businessDate])
+  @@index([status, nextTimerAt])
+  @@index([businessDate])
+}
+
+/// Stable physical chair numbers 1…chairsTotal (BR-04).
+model Chair {
+  id         String     @id @default(cuid())
+  queueDayId String
+  number     Int
+  active     Boolean    @default(true)
+  state      ChairState @default(FREE)
+  /// Occupant while BUSY (null while FREE). Unique: an entry is in at most one chair (I1).
+  entryId    String?    @unique
+
+  queueDay QueueDay    @relation(fields: [queueDayId], references: [id], onDelete: Cascade)
+  entry    QueueEntry? @relation(fields: [entryId], references: [id])
+
+  @@unique([queueDayId, number])
+}
+
+/// A place in a QueueDay. See engine/types.ts QueueEntry for field semantics.
+/// Partial unique index (raw SQL in the init migration):
+///   CREATE UNIQUE INDEX "QueueEntry_one_active_per_customer" ON "QueueEntry"("customerUserId")
+///   WHERE "activeLock" = true AND "customerUserId" IS NOT NULL;
+model QueueEntry {
+  id                 String         @id @default(cuid())
+  queueDayId         String
+  salonId            String
+  source             EntrySource
+  customerUserId     String?
+  /// PII: purged at day close (BR-22).
+  walkInName         String?
+  tokenNo            Int
+  sortKey            Float
+  state              EntryState
+  joinedAt           DateTime
+  // ---- trust (BR-18)
+  trust              LocationTrust
+  trustReason        TrustReason
+  noFix              Boolean        @default(false)
+  /// PII: rounded to ~100 m, purged after 7 days (only the distance is kept).
+  joinLat            Float?
+  joinLng            Float?
+  joinAccuracyM      Int?
+  joinDistanceM      Int?
+  travelMin          Int            @default(0)
+  earliestCallAt     DateTime
+  arrivedAt          DateTime?
+  arrivalTrust       ArrivalTrust?
+  // ---- call / chair
+  calledAt           DateTime?
+  chairNo            Int?
+  graceDeadline      DateTime?
+  graceRemainingMs   Int?
+  graceExpiredAt     DateTime?
+  holdUntil          DateTime?
+  servingStartedAt   DateTime?
+  completedAt        DateTime?
+  serveNow           Boolean        @default(false)
+  // ---- miss (BR-19)
+  missedAt           DateTime?
+  rejoinUntil        DateTime?
+  finalisedAt        DateTime?
+  ownerInitiatedMiss Boolean        @default(false)
+  missRecorded       Boolean        @default(false)
+  rejoinCount        Int            @default(0)
+  // ---- end states
+  endedAt            DateTime?
+  removalReason      RemovalReason?
+  leftReason         LeftReason?
+  lateCancel         Boolean        @default(false)
+  autoCompleted      Boolean        @default(false)
+  prevState          EntryState?
+  prevSortKey        Float?
+  // ---- near / nudge
+  nearAt             DateTime?
+  nearAlerted        Boolean        @default(false)
+  lastNudgeAt        DateTime?
+  // ---- party & services
+  partySize          Int            @default(1)
+  serviceIds         String[]
+  durationMin        Int
+  /// PII: purged at day close.
+  note               String?
+  /// EntryParams snapshot { graceMin, rejoinAfter, rejoinWindowMin } (BR-24).
+  params             Json
+  /// True while active (BR-11); backs the partial unique index.
+  activeLock         Boolean        @default(true)
+  /// Excluded from learning (auto-completed, undone, returned, walked out, offline-spanning).
+  learnEligible      Boolean        @default(true)
+  /// 12-month anonymisation (§10.2).
+  anonymisedAt       DateTime?
+  version            Int            @default(0)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  queueDay QueueDay  @relation(fields: [queueDayId], references: [id])
+  customer User?     @relation("CustomerEntries", fields: [customerUserId], references: [id])
+  chair    Chair?
+  feedback Feedback?
+  misses   Miss[]
+
+  @@unique([queueDayId, tokenNo])
+  @@index([customerUserId, state])
+  @@index([salonId, createdAt])
+  @@index([state, completedAt])
+}
+
+/// Idempotency (BR-03): one row per accepted command; the same key returns the stored response.
+model CommandLog {
+  id             String    @id @default(cuid())
+  queueDayId     String
+  idempotencyKey String
+  commandType    String
+  actorType      ActorType
+  actorId        String?
+  deviceId       String?
+  resultVersion  Int
+  response       Json?
+  at             DateTime  @default(now())
+
+  queueDay QueueDay @relation(fields: [queueDayId], references: [id])
+
+  @@unique([queueDayId, idempotencyKey])
+}
+
+/// Append-only engine events. payload: IDs and non-personal values only (BR-22).
+model QueueEvent {
+  id         String    @id @default(cuid())
+  queueDayId String
+  entryId    String?
+  /// QueueDay.version after the command that emitted it.
+  dayVersion Int
+  type       String
+  actorType  ActorType
+  actorId    String?
+  deviceId   String?
+  commandId  String?
+  payload    Json?
+  at         DateTime
+
+  queueDay QueueDay @relation(fields: [queueDayId], references: [id])
+
+  @@index([queueDayId, at])
+  @@index([entryId])
+  @@index([type, at])
+}
+
+// ---------------------------------------------------------------- Misses and abuse (BR-19, ADM-05)
+
+model Miss {
+  id         String    @id @default(cuid())
+  userId     String
+  entryId    String
+  salonId    String
+  at         DateTime
+  voided     Boolean   @default(false)
+  voidedById String?
+  voidNote   String?
+  voidedAt   DateTime?
+
+  user  User       @relation(fields: [userId], references: [id])
+  entry QueueEntry @relation(fields: [entryId], references: [id])
+  salon Salon      @relation(fields: [salonId], references: [id])
+
+  @@index([userId, at])
+  @@index([salonId, at])
+}
+
+/// Remote-join cool-off (AUTO) or manual block (ADMIN). Walk-ins are still allowed.
+model JoinRestriction {
+  id          String            @id @default(cuid())
+  userId      String
+  reason      RestrictionReason
+  until       DateTime
+  note        String?
+  createdById String?
+  liftedById  String?
+  liftedAt    DateTime?
+  createdAt   DateTime          @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, until])
+}
+
+/// Every join attempt and refusal reason (BR-17 limits, BR-18 "every refusal reason is logged").
+model JoinAttempt {
+  id        String   @id @default(cuid())
+  userId    String
+  salonId   String
+  at        DateTime @default(now())
+  /// JOINED or the QueueErrorCode of the refusal.
+  outcome   String
+  trust     LocationTrust?
+  noFix     Boolean?
+  distanceM Int?
+  accuracyM Int?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, at])
+  @@index([salonId, at])
+}
+
+// ---------------------------------------------------------------- Feedback (FBK, ADM-06)
+
+model Feedback {
+  id             String    @id @default(cuid())
+  entryId        String    @unique
+  salonId        String
+  /// Null after the author deletes their account (rating anonymised, BR-21).
+  userId         String?
+  rating         Int
+  tags           String[]
+  comment        String?
+  commentHidden  Boolean   @default(false)
+  hiddenById     String?
+  ratingExcluded Boolean   @default(false)
+  excludedReason String?
+  reported       Boolean   @default(false)
+  reportedAt     DateTime?
+  reportReason   String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  entry QueueEntry @relation(fields: [entryId], references: [id])
+  salon Salon      @relation(fields: [salonId], references: [id])
+  user  User?      @relation(fields: [userId], references: [id])
+
+  @@index([salonId, createdAt])
+}
+
+// ---------------------------------------------------------------- Config and flags (§4.9, BR-24)
+
+/// One row per (key, scope, scopeId, source). scopeId = "" for GLOBAL. Owner rows are never locked.
+/// Next-day keys carry effectiveFrom + prevValue (shared/config/resolve.ts).
+model ConfigValue {
+  id            String       @id @default(cuid())
+  key           String
+  scope         ConfigScope
+  scopeId       String       @default("")
+  source        ConfigSource
+  value         Json
+  locked        Boolean      @default(false)
+  prevValue     Json?
+  effectiveFrom DateTime?
+  note          String?
+  byType        ActorType
+  byId          String
+  updatedAt     DateTime     @updatedAt
+
+  @@unique([key, scope, scopeId, source])
+  @@index([scope, scopeId])
+}
+
+/// Config audit trail with revert (ADM-02).
+model ConfigChange {
+  id        String       @id @default(cuid())
+  key       String
+  scope     ConfigScope
+  scopeId   String       @default("")
+  source    ConfigSource
+  oldValue  Json?
+  newValue  Json?
+  oldLocked Boolean?
+  newLocked Boolean?
+  note      String?
+  byType    ActorType
+  byId      String
+  at        DateTime     @default(now())
+
+  @@index([key, at])
+  @@index([scope, scopeId, at])
+}
+
+// ---------------------------------------------------------------- Notifications outbox (§8)
+
+/// Written in the same transaction as the command; a worker sends after commit.
+model Notification {
+  id            String               @id @default(cuid())
+  userId        String?
+  salonId       String?
+  entryId       String?
+  /// Target device for silent presence pings.
+  deviceId      String?
+  type          String
+  channel       NotificationChannel
+  priority      NotificationPriority @default(NORMAL)
+  language      String
+  /// Template variables (non-personal).
+  vars          Json?
+  collapseKey   String?
+  status        NotificationStatus   @default(PENDING)
+  sendAfter     DateTime             @default(now())
+  sentAt        DateTime?
+  deliveredAt   DateTime?
+  ackedAt       DateTime?
+  failedAt      DateTime?
+  error         String?
+  attempts      Int                  @default(0)
+  /// YOUR_TURN: when to try the paid fallback if not acknowledged (BR-16).
+  fallbackDueAt DateTime?
+  fallbackOfId  String?
+  costPaise     Int?
+  providerRef   String?
+  createdAt     DateTime             @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@index([status, sendAfter])
+  @@index([fallbackDueAt])
+  @@index([userId, createdAt])
+  @@index([collapseKey])
+}
+
+// ---------------------------------------------------------------- Audit & compliance (ADM-08, ADM-09)
+
+/// Every admin write (and support actions). Personal-data fields as field name → sha-256 only.
+model AuditLog {
+  id          String    @id @default(cuid())
+  actorType   ActorType
+  actorId     String?
+  action      String
+  targetType  String
+  targetId    String?
+  fieldHashes Json      @default("{}")
+  meta        Json?
+  at          DateTime  @default(now())
+
+  @@index([targetType, targetId])
+  @@index([actorId, at])
+  @@index([action, at])
+}
+
+/// Seventh Schedule request that unlocks sealed-log reads (two-role approval).
+model ComplianceRequest {
+  id           String                  @id @default(cuid())
+  externalRef  String
+  purpose      String
+  note         String
+  status       ComplianceRequestStatus @default(PENDING)
+  createdById  String
+  approvedById String?
+  createdAt    DateTime                @default(now())
+  decidedAt    DateTime?
+}
+
+/// Sealed compliance log (DPDP Rule 8(3)): encrypted, append-only (DB triggers in the init
+/// migration block UPDATE, and DELETE before eraseAt). Erased 1 year after processing.
+model SealedRecord {
+  id          String   @id @default(cuid())
+  kind        String
+  subjectHash String?
+  payloadEnc  Bytes
+  keyId       String
+  processedAt DateTime
+  eraseAt     DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([subjectHash])
+  @@index([eraseAt])
+}

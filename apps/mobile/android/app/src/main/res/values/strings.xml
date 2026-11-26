@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">QCut</string>
+    <string name="channel_turn_name">Your turn and queue changes</string>
+    <string name="channel_turn_description">Alerts when it is your turn, when you are near, and when the salon changes your call.</string>
+    <string name="channel_default_name">Other updates</string>
+    <string name="channel_default_description">Ratings, outcomes and salon updates.</string>
+</resources>

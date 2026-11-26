@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_turn_name">আপনার পালা ও লাইনের বদল</string>
+    <string name="channel_turn_description">আপনার পালা এলে, কাছে এলে আর সেলুন ডাক বদলালে জানানো হয়।</string>
+    <string name="channel_default_name">অন্যান্য আপডেট</string>
+    <string name="channel_default_description">রেটিং, ফলাফল আর সেলুনের আপডেট।</string>
+</resources>

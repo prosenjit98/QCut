@@ -1,0 +1,26 @@
+{
+  "name": "qcut",
+  "private": true,
+  "version": "0.1.0",
+  "description": "QCut – live walk-in queue for salons and beauty parlours in India (API, admin web, mobile app)",
+  "workspaces": [
+    "packages/*",
+    "apps/api",
+    "apps/web",
+    "apps/mobile"
+  ],
+  "scripts": {
+    "build:shared": "npm run build -w @qcut/shared",
+    "db:start": "node scripts/dev-db.mjs",
+    "db:migrate": "npm run prisma:migrate -w @qcut/api",
+    "db:seed": "npm run seed -w @qcut/api",
+    "dev:api": "npm run dev -w @qcut/api",
+    "dev:web": "npm run dev -w @qcut/web",
+    "dev:mobile": "npm run start -w @qcut/mobile",
+    "test": "npm run test -w @qcut/shared && npm run test -w @qcut/api",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

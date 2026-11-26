@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon background: white, so the purple-to-pink Q keeps its contrast (PRD §12 "the Q on white").
+     The navy alternative depends on the on-dark logo variant, which is still an open owner question (PRD §15.4 Q3). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/ic_launcher_background" />
+</shape>

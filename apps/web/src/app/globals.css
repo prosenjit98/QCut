@@ -1,0 +1,170 @@
+@import 'tailwindcss';
+
+/*
+ * QCut design tokens (PRD §12): Okidoc's navy/teal palette.
+ * Primary buttons are solid tealDeep (#0A766C) with white text (5.5:1). White on teal (#14B8A6) is never used.
+ * Teal is for icons, focus rings and chip borders; text on teal is #0F172A. Small muted text is #475569.
+ * The purple/pink scissor-Q appears ONLY in the logo image and favicon, never as a UI accent.
+ */
+@theme {
+  --color-navy-950: #071d29;
+  --color-navy-900: #0b2a3a;
+  --color-navy-800: #0e3b4a;
+  --color-navy-700: #134b5c;
+  --color-teal-brand: #14b8a6;
+  --color-teal-dark: #0d9488;
+  --color-teal-deep: #0a766c;
+  --color-teal-deeper: #08615a;
+  --color-teal-soft: #e6f7f4;
+  --color-mint: #f3faf9;
+  --color-canvas: #f2f7f7;
+  --color-ink: #0f172a;
+  --color-muted: #475569;
+  --color-line: #e2e8f0;
+  --color-ok: #16a34a;
+  --color-warn: #d97706;
+  --color-bad: #dc2626;
+  --color-info: #0284c7;
+  /* chip text / fill pairs (AA) */
+  --color-chip-ok-fg: #166534;
+  --color-chip-ok-bg: #dcfce7;
+  --color-chip-warn-fg: #92400e;
+  --color-chip-warn-bg: #fef3c7;
+  --color-chip-bad-fg: #991b1b;
+  --color-chip-bad-bg: #fee2e2;
+  --color-chip-info-fg: #075985;
+  --color-chip-info-bg: #e0f2fe;
+  --font-sans: 'Inter', 'Noto Sans Bengali', 'Noto Sans Devanagari', system-ui, sans-serif;
+  --radius-card: 16px;
+}
+
+html,
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+}
+:lang(bn),
+:lang(hi) {
+  line-height: 1.6;
+}
+::selection {
+  background: rgba(20, 184, 166, 0.22);
+}
+:focus-visible {
+  outline: none;
+}
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+[role='switch']:focus-visible {
+  box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.35);
+  border-radius: 12px;
+}
+
+/* ------------------------------------------------------------------ app surfaces */
+
+.ok-main {
+  background:
+    radial-gradient(60rem 30rem at 100% -10%, rgba(20, 184, 166, 0.08), transparent 60%),
+    radial-gradient(40rem 26rem at -10% 10%, rgba(56, 189, 248, 0.06), transparent 60%),
+    var(--color-canvas);
+}
+.ok-aurora {
+  background-color: #061a25;
+  background-image:
+    radial-gradient(60% 40% at 0% 0%, rgba(45, 212, 191, 0.26) 0%, transparent 60%),
+    radial-gradient(50% 35% at 100% 30%, rgba(56, 189, 248, 0.12) 0%, transparent 60%),
+    radial-gradient(70% 45% at 30% 100%, rgba(16, 185, 129, 0.2) 0%, transparent 60%),
+    linear-gradient(170deg, #071d29 0%, #0b2a3a 60%, #0c3a44 100%);
+}
+.ok-dots {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 20px 20px;
+  mask-image: linear-gradient(180deg, #000 0%, transparent 85%);
+}
+.ok-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+}
+.ok-select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 1rem;
+}
+details > summary {
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ok-rise { animation: ok-rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.ok-fade { animation: ok-fade 0.18s ease-out both; }
+.ok-pop { animation: ok-pop 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.ok-slide { animation: ok-slide 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes ok-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes ok-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ok-pop { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes ok-slide { from { transform: translateX(-100%); } to { transform: none; } }
+.ok-ping::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: inherit;
+  animation: ok-ping-kf 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+@keyframes ok-ping-kf {
+  75%, 100% { transform: scale(2.4); opacity: 0; }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body, .ok-main { background: #fff; }
+}
+
+/* ------------------------------------------------------------------ sign-in screen */
+
+.auth-aurora {
+  background-color: #061a25;
+  background-image:
+    radial-gradient(60% 55% at 12% 8%, rgba(45, 212, 191, 0.32) 0%, transparent 60%),
+    radial-gradient(45% 45% at 92% 18%, rgba(56, 189, 248, 0.2) 0%, transparent 60%),
+    radial-gradient(55% 60% at 75% 95%, rgba(16, 185, 129, 0.26) 0%, transparent 60%),
+    linear-gradient(160deg, #071d29 0%, #0b2a3a 55%, #0c3a44 100%);
+  background-size: 140% 140%;
+  animation: auth-aurora 22s ease-in-out infinite alternate;
+}
+.auth-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(70% 60% at 40% 45%, #000 30%, transparent 80%);
+}
+@keyframes auth-aurora {
+  0% { background-position: 0% 0%; }
+  100% { background-position: 100% 100%; }
+}
+.auth-rise { animation: auth-rise 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes auth-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ------------------------------------------------------------------ legal pages */
+
+.legal-prose h2 { margin-top: 2rem; font-size: 1.15rem; font-weight: 800; color: var(--color-navy-900); }
+.legal-prose h3 { margin-top: 1.25rem; font-weight: 700; color: var(--color-navy-900); }
+.legal-prose p, .legal-prose li { margin-top: 0.6rem; color: #1e293b; line-height: 1.7; }
+.legal-prose ul { margin-top: 0.4rem; padding-left: 1.25rem; list-style: disc; }
+.legal-prose table { margin-top: 0.8rem; width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.legal-prose th, .legal-prose td { border: 1px solid var(--color-line); padding: 0.5rem 0.65rem; text-align: left; vertical-align: top; }
+.legal-prose th { background: var(--color-mint); font-weight: 700; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ok-rise, .ok-fade, .ok-pop, .ok-slide, .ok-ping::after, .auth-aurora, .auth-rise { animation: none; }
+}

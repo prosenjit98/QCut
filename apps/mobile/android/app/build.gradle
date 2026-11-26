@@ -1,0 +1,116 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+/**
+ * React Native configuration. npm workspaces hoist dependencies to the repository root (QCut/node_modules).
+ */
+react {
+    root = file("../../")
+    reactNativeDir = file("../../../../node_modules/react-native")
+    codegenDir = file("../../../../node_modules/@react-native/codegen")
+    cliFile = file("../../../../node_modules/react-native/cli.js")
+    // Hoisted to the repository root by npm workspaces (QCut/node_modules/hermes-compiler).
+    hermesCommand = "$rootDir/../../../node_modules/hermes-compiler/hermesc/%OS-BIN%/hermesc"
+    autolinkLibrariesWithApp()
+}
+
+/**
+ * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
+ */
+def enableProguardInReleaseBuilds = false
+
+def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
+
+/**
+ * Google Maps key (MAP-01/MAP-02). Never committed. Looked up, first match wins, in:
+ *   1. android/local.properties          QCUT_MAPS_API_KEY=...   (git-ignored, machine-specific)
+ *   2. a Gradle property                 ~/.gradle/gradle.properties or -PQCUT_MAPS_API_KEY=...
+ *   3. the environment                   QCUT_MAPS_API_KEY or GOOGLE_MAPS_ANDROID_KEY (CI secrets)
+ * Without a key the app still builds and runs: Explore shows the list with a notice instead of the map.
+ */
+def localProps = new Properties()
+def localPropsFile = rootProject.file("local.properties")
+if (localPropsFile.exists()) {
+    localPropsFile.withInputStream { localProps.load(it) }
+}
+def qcutMapsKey = (localProps.getProperty("QCUT_MAPS_API_KEY")
+        ?: findProperty("QCUT_MAPS_API_KEY")
+        ?: System.getenv("QCUT_MAPS_API_KEY")
+        ?: System.getenv("GOOGLE_MAPS_ANDROID_KEY")
+        ?: "").toString().trim()
+
+android {
+    ndkVersion rootProject.ext.ndkVersion
+    buildToolsVersion rootProject.ext.buildToolsVersion
+    compileSdk rootProject.ext.compileSdkVersion
+
+    namespace "com.qcut.app"
+    defaultConfig {
+        applicationId "com.qcut.app"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "0.1.0"
+        manifestPlaceholders += [QCUT_MAPS_API_KEY: qcutMapsKey]
+        // Read by MainActivity and passed to JS as the `mapsKeyConfigured` launch prop.
+        buildConfigField "boolean", "MAPS_KEY_SET", qcutMapsKey.isEmpty() ? "false" : "true"
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    // Bundled Noto Sans Bengali / Devanagari subsets (OFL) live in apps/mobile/assets/fonts, shared with iOS.
+    sourceSets {
+        main {
+            assets.srcDirs += ["../../assets"]
+        }
+    }
+    // One APK per CPU type instead of a single APK carrying every type's native libraries (NFR-03: APK < 30 MB).
+    // run-android installs the right one; Play Store uploads use the .aab (bundleRelease), which ignores this.
+    splits {
+        abi {
+            enable true
+            reset()
+            include(*(findProperty("reactNativeArchitectures") ?: "armeabi-v7a,arm64-v8a").split(","))
+            universalApk false
+        }
+    }
+    buildTypes {
+        debug {
+            // No keystore is committed: debug builds use the SDK's default ~/.android/debug.keystore.
+            signingConfig signingConfigs.debug
+        }
+        release {
+            // Release signing is configured outside the repository (CI secrets). Until then release
+            // builds are signed with the local debug key so they can be installed for testing.
+            signingConfig signingConfigs.debug
+            minifyEnabled enableProguardInReleaseBuilds
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+}
+
+dependencies {
+    // The version of react-native is set by the React Native Gradle Plugin
+    implementation("com.facebook.react:react-android")
+
+    if (hermesEnabled.toBoolean()) {
+        implementation("com.facebook.react:hermes-android")
+    } else {
+        implementation jscFlavor
+    }
+}
+
+// The React Native bundle task only tracks .js/.ts sources, so a changed image (e.g. src/assets/qmark.png)
+// would leave the previous copy in the APK. Make the app's images inputs too, so any image change re-bundles.
+tasks.matching { it.name.startsWith("createBundle") && it.name.endsWith("JsAndAssets") }.configureEach {
+    inputs.files(fileTree(dir: "../../src", includes: ["**/*.png", "**/*.jpg", "**/*.jpeg", "**/*.webp", "**/*.gif"]))
+        .withPropertyName("imageAssets")
+}
+
+// Firebase (push via FCM) is optional. Add android/app/google-services.json from the Firebase console
+// (app id com.qcut.app); the plugin is applied only when that file exists, so the project builds without it
+// and the app logs "push disabled" at runtime.
+if (file("google-services.json").exists()) {
+    apply plugin: "com.google.gms.google-services"
+}

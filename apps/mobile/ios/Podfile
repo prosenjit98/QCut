@@ -1,0 +1,47 @@
+# Resolve react_native_pods.rb with node to allow for hoisting
+require Pod::Executable.execute_command('node', ['-p',
+  'require.resolve(
+    "react-native/scripts/react_native_pods.rb",
+    {paths: [process.argv[1]]},
+  )', __dir__]).strip
+
+# NFR-06: iOS 15+ (15.5 matches the Xcode project).
+platform :ios, '15.5'
+prepare_react_native_project!
+
+# React Native Firebase requires static frameworks.
+$RNFirebaseAsStaticFramework = true
+use_frameworks! :linkage => :static
+
+target 'QCut' do
+  config = use_native_modules!
+
+  use_react_native!(
+    :path => config[:reactNativePath],
+    # An absolute path to your application root.
+    :app_path => "#{Pod::Config.instance.installation_root}/.."
+  )
+
+  # Google Maps provider for react-native-maps (MAP-01). The key comes from ios/QCut/Config/Maps.local.xcconfig.
+  rn_maps_path = File.dirname(Pod::Executable.execute_command('node', ['-p',
+    'require.resolve("react-native-maps/package.json", {paths: [process.argv[1]]})', __dir__]).strip)
+  pod 'react-native-maps/Google', :path => rn_maps_path
+
+  post_install do |installer|
+    react_native_post_install(
+      installer,
+      config[:reactNativePath],
+      :mac_catalyst_enabled => false,
+      # :ccache_enabled => true
+    )
+    # Metro runs on 8098 (8081 and 8088 are used by other local projects).
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |config|
+        defs = config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] || ['$(inherited)']
+        defs = [defs] unless defs.is_a?(Array)
+        defs << 'RCT_METRO_PORT=8098' unless defs.include?('RCT_METRO_PORT=8098')
+        config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] = defs
+      end
+    end
+  end
+end

@@ -1,0 +1,2 @@
+// Copy to Maps.local.xcconfig (git-ignored) and fill in the iOS-restricted key (bundle id com.qcut.app).
+QCUT_MAPS_API_KEY = your-ios-maps-key

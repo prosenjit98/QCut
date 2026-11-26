@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- QCut brand surfaces (PRD §12): navy splash background, teal accent. Purple/pink appear only in the logo. -->
+    <color name="splash_background">#071D29</color>
+    <color name="brand_teal">#14B8A6</color>
+    <color name="ic_launcher_background">#FFFFFF</color>
+</resources>

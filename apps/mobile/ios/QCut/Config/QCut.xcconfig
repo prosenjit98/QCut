@@ -1,0 +1,9 @@
+// Project-level build settings for QCut (tracked). Inherited by the QCut target on top of the CocoaPods xcconfig.
+//
+// Google Maps iOS key (MAP-01/MAP-02): never commit it. Put it in Maps.local.xcconfig next to this file
+// (git-ignored), e.g.   QCUT_MAPS_API_KEY = AIza...
+// Info.plist exposes it as QCutMapsApiKey; AppDelegate calls GMSServices.provideAPIKey only when it is set,
+// and SceneDelegate passes `mapsKeyConfigured` to JS so Explore falls back to the list without a key.
+QCUT_MAPS_API_KEY =
+
+#include? "Maps.local.xcconfig"

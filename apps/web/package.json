@@ -1,0 +1,28 @@
+{
+  "name": "@qcut/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "QCut super-admin web portal (SUPER_ADMIN, restricted AGENT view) plus static public legal pages.",
+  "scripts": {
+    "dev": "next dev -p 3100",
+    "build": "next build",
+    "start": "next start -p 3100",
+    "typecheck": "next typegen && tsc --noEmit"
+  },
+  "dependencies": {
+    "@qcut/shared": "*",
+    "@tanstack/react-query": "^5.90.0",
+    "next": "~15.5.4",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "socket.io-client": "^4.8.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.13",
+    "@types/node": "^22.18.0",
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.3.0",
+    "tailwindcss": "^4.1.13",
+    "typescript": "~5.9.3"
+  }
+}

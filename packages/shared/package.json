@@ -1,0 +1,23 @@
+{
+  "name": "@qcut/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "QCut shared domain: queue engine, config catalogue and resolver, business-day time, geo trust, ETA, i18n and zod API schemas. Pure and side-effect free.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit"
+  },
+  "dependencies": {
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "fast-check": "^3.23.2",
+    "typescript": "~5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

@@ -1,0 +1,200 @@
+/*
+ * Public landing page (/) only. Navy/teal tokens from globals.css; purple/pink stays inside the logo images.
+ * Every animation is opt-in behind `prefers-reduced-motion: no-preference`.
+ */
+
+:root:has(.lp-root) {
+  scroll-padding-top: 5.5rem;
+}
+
+/* ------------------------------------------------------------------ surfaces */
+
+.lp-stage {
+  background-color: #061a25;
+  background-image:
+    radial-gradient(48rem 30rem at 78% 30%, rgba(20, 184, 166, 0.22) 0%, rgba(20, 184, 166, 0.06) 45%, transparent 70%),
+    radial-gradient(36rem 26rem at 0% 0%, rgba(45, 212, 191, 0.14) 0%, transparent 65%),
+    radial-gradient(40rem 30rem at 20% 110%, rgba(16, 185, 129, 0.14) 0%, transparent 65%),
+    linear-gradient(180deg, #071d29 0%, #08202d 55%, #0b2a3a 100%);
+}
+.lp-band {
+  background-color: #071d29;
+  background-image:
+    radial-gradient(40rem 24rem at 100% 0%, rgba(20, 184, 166, 0.18) 0%, transparent 65%),
+    radial-gradient(34rem 24rem at 0% 100%, rgba(16, 185, 129, 0.14) 0%, transparent 65%),
+    linear-gradient(160deg, #071d29 0%, #0b2a3a 60%, #0c3a44 100%);
+}
+.lp-dots {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(75% 65% at 50% 35%, #000 25%, transparent 80%);
+}
+.lp-soft {
+  background:
+    radial-gradient(50rem 26rem at 100% 0%, rgba(20, 184, 166, 0.07), transparent 60%),
+    radial-gradient(40rem 24rem at 0% 100%, rgba(56, 189, 248, 0.05), transparent 60%),
+    var(--color-canvas);
+}
+.lp-glow {
+  background: radial-gradient(closest-side, rgba(20, 184, 166, 0.5), rgba(20, 184, 166, 0.14) 55%, transparent);
+  filter: blur(12px);
+}
+.lp-accent {
+  background: linear-gradient(92deg, #5eead4 0%, #2dd4bf 45%, #6ee7b7 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.lp-progress {
+  background: linear-gradient(90deg, #14b8a6 0%, #10b981 100%);
+}
+.lp-card {
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 18px 40px -24px rgba(15, 23, 42, 0.22);
+}
+.lp-float-shadow {
+  box-shadow:
+    0 2px 6px rgba(7, 29, 41, 0.12),
+    0 24px 48px -16px rgba(2, 12, 18, 0.55);
+}
+.lp-device {
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.08) inset,
+    0 40px 80px -30px rgba(0, 0, 0, 0.7),
+    0 0 0 1px rgba(7, 29, 41, 0.6);
+}
+
+/* Ticket perforation: a dashed rule with side notches the colour of the card behind. */
+.lp-perf {
+  position: relative;
+  height: 22px;
+  margin: 0 -1rem;
+}
+.lp-perf::before {
+  content: '';
+  position: absolute;
+  left: 1.1rem;
+  right: 1.1rem;
+  top: 50%;
+  border-top: 1.5px dashed #d5e2e5;
+}
+.lp-perf > span {
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin-top: -9px;
+  border-radius: 9999px;
+  background: var(--lp-notch, #0b2a3a);
+}
+.lp-perf > span:first-child {
+  left: -9px;
+}
+.lp-perf > span:last-child {
+  right: -9px;
+}
+
+/* FAQ accordion */
+.lp-faq summary .lp-chev {
+  transition: transform 0.2s ease;
+}
+.lp-faq[open] summary .lp-chev {
+  transform: rotate(45deg);
+}
+
+/* Mobile menu (details/summary) */
+.lp-menu[open] > summary .lp-menu-open {
+  display: none;
+}
+.lp-menu:not([open]) > summary .lp-menu-close {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ motion (opt-in) */
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:has(.lp-root) {
+    scroll-behavior: smooth;
+  }
+  .lp-rise {
+    animation: lp-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    animation-delay: var(--lp-delay, 0ms);
+  }
+  .lp-float {
+    animation: lp-float 6s ease-in-out infinite;
+  }
+  .lp-float-slow {
+    animation: lp-float 7.5s ease-in-out -2.5s infinite;
+  }
+  .lp-bar {
+    position: relative;
+    overflow: hidden;
+  }
+  .lp-bar::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+    transform: translateX(-100%);
+    animation: lp-shimmer 2.8s ease-in-out 1s infinite;
+  }
+  .lp-blink {
+    animation: lp-blink 2.4s ease-in-out infinite;
+  }
+  @supports (animation-timeline: view()) {
+    .lp-reveal {
+      animation: lp-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 40%;
+    }
+  }
+}
+
+@keyframes lp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes lp-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-9px);
+  }
+}
+@keyframes lp-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  60%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+@keyframes lp-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes lp-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
