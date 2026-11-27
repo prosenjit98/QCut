@@ -34,7 +34,7 @@ export const config = {
   accessTtlSeconds: num(process.env.ACCESS_TOKEN_TTL_SECONDS, 900),
   refreshIdleDays: num(process.env.REFRESH_TOKEN_IDLE_DAYS, 360),
   adminIdleMinutes: num(process.env.ADMIN_SESSION_IDLE_MINUTES, 30),
-  /** Echo OTP / TOTP codes in responses. Never in production. */
+  /** Echo app sign-in OTPs in responses. Never in production. */
   otpDevEcho: !isProd && process.env.OTP_DEV_ECHO === 'true',
   piiHashKey: secret('PII_HASH_KEY', 'dev-pii-hash-key-qcut'),
   ownerPinTokenTtlSeconds: num(process.env.OWNER_PIN_TOKEN_TTL_SECONDS, 300),

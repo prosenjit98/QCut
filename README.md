@@ -37,7 +37,7 @@ npm run dev:web
 npm run dev:mobile
 ```
 
-Admin web: `npm run dev:web` → http://localhost:3100. Staff sign in with email + password + TOTP; SUPER_ADMIN → /admin, AGENT → /agent. Public legal pages at /legal/{en,bn,hi}/…. See apps/web/README.md.
+Admin web: `npm run dev:web` → http://localhost:3100. Staff sign in with email + password; SUPER_ADMIN → /admin, AGENT → /agent. Public legal pages at /legal/{en,bn,hi}/…. See apps/web/README.md.
 
 Mobile setup (Android SDK, Firebase files, the API URL on emulators and phones) is in [apps/mobile/README.md](apps/mobile/README.md).
 
@@ -54,9 +54,8 @@ Mobile setup (Android SDK, Firebase files, the API URL on emulators and phones) 
 
 All phone numbers are fake (`9000000xxx`), and all names are generic. With `OTP_DEV_ECHO=true`:
 - App sign-in OTP codes come back in the API response as `devOtp` and are printed in the API log.
-- Admin sign-in returns the current TOTP code as `devTotp` from `POST /admin/auth/login`, so no authenticator app is needed in dev. `npm run db:seed` also prints each staff TOTP secret if you want to add it to an authenticator app.
 
-**Admin web (email + password + TOTP)**
+**Admin web (email + password)**
 
 | Role | Email | Password | Notes |
 |---|---|---|---|
@@ -94,7 +93,7 @@ node apps/api/scripts/smoke.mjs            # end-to-end HTTP + Socket.IO run aga
 The API tests cover the command transaction (locks, idempotency, rollback, publish after commit, D-26), the sweeper (advisory-lock leader, a timer fires once across instances and restarts), config write validation (BR-24 vectors a–c, next-day keys) and auth (OTP, role binding, device limits, refresh rotation).
 
 The smoke test drives these flows through the real HTTP API and the `/rt` socket:
-- **Sign-up:** OTP sign-up for owner and customers, admin password + TOTP, staff enrolment with a setup token, device limit, refresh rotation.
+- **Sign-up:** OTP sign-up for owner and customers, admin email + password, staff enrolment with a setup token, device limit, refresh rotation.
 - **Salon setup:** register, PIN, hours past midnight, services, on-site pin, photo, submit, then admin verify.
 - **Field agent:** a draft for an owner's phone, the agent-only scope, and the owner accepting it.
 - **Joins:** owner opens the queue (idempotent), customer discovery and join (radius, notifications, non-queueable service), walk-in, "I'm here".
@@ -109,10 +108,10 @@ The smoke test drives these flows through the real HTTP API and the `/rt` socket
 apps/api/src
   main.ts, config.ts, app.module.ts
   common/            auth guard + @Roles/@Public, error envelope, zod pipe, Prisma, config resolution,
-                     audit + sealed log, crypto (HMAC, AES-GCM, TOTP), Idempotency-Key + owner PIN helpers
+                     audit + sealed log, crypto (HMAC, AES-GCM), Idempotency-Key + owner PIN helpers
   modules/
     auth/            phone + OTP, signup (one role per phone, 30-day binding), JWT access + rotating refresh,
-                     admin password + TOTP + staff enrolment
+                     admin email + password + staff enrolment
     me/              profile, push token, account deletion, web deletion form, client config, health
     discovery/       zones/areas, nearby list/map, salon detail with the join hint, templates, tags
     queue/           queue.service.ts (the §8.1 transaction, open, sweeper pass, presence, publish),
@@ -174,4 +173,3 @@ Copy `apps/api/.env.example` to `apps/api/.env`. The dev defaults are safe:
 - Push company code only to the internal git host: hostnames ending in **`.amat.com`** (for example the internal Azure DevOps Server), or a private/internal IP.
 - **Never push or mirror this repo to GitHub, GitLab or Bitbucket.** That covers HTTPS, SSH, `git://`, `file://` remotes and submodules alike.
 - If a pre-push hook blocks a push, don't work around it. Raise it.
-# QCut

@@ -187,8 +187,6 @@ export const refreshRequestSchema = z.object({ refreshToken: z.string(), deviceI
 export const logoutRequestSchema = z.object({ deviceId: z.string().min(8).max(128) });
 
 export const adminLoginRequestSchema = z.object({ email: z.string().email(), password: z.string().min(1).max(200) });
-export const adminLoginResponseSchema = z.object({ challengeToken: z.string() });
-export const adminTotpRequestSchema = z.object({ challengeToken: z.string(), code: otpCodeSchema });
 export const adminMeSchema = z.object({
   id: idSchema,
   email: z.string().email(),

@@ -16,7 +16,7 @@ import jwt from 'jsonwebtoken';
 import { createHmac } from 'node:crypto';
 import { signAccessToken } from '../../common/auth';
 import { AppConfigService } from '../../common/config.service';
-import { aesDecrypt, aesEncrypt, newTotpSecret, piiHash, randomDigits, randomToken, sha256, verifyTotp, totpCode } from '../../common/crypto';
+import { piiHash, randomDigits, randomToken, sha256 } from '../../common/crypto';
 import { fail } from '../../common/http';
 import { PrismaService } from '../../common/prisma.service';
 import { config } from '../../config';
@@ -52,7 +52,7 @@ export function meView(u: User & { salon?: { id: string; ownerPinHash: string | 
   };
 }
 
-/** Phone + OTP for app users (AUTH-02), signup with the permanent role (AUTH-03, L2), admin 2FA (ADM-08). */
+/** Phone + OTP for app users (AUTH-02), signup with the permanent role (AUTH-03, L2), admin email + password (ADM-08). */
 @Injectable()
 export class AuthService {
   private readonly log = new Logger('Auth');
@@ -274,45 +274,28 @@ export class AuthService {
 
   // ------------------------------------------------------------------ admins (ADM-08)
 
-  private rateLimitAdmin(key: string) {
+  /** At most `max` sign-in attempts per `key` in 15 minutes. */
+  private rateLimitAdmin(key: string, max: number) {
     const now = Date.now();
     const list = (this.adminAttempts.get(key) ?? []).filter((t) => t > now - 15 * MIN);
-    if (list.length >= 10) throw fail('RATE_LIMITED');
+    if (list.length >= max) throw fail('RATE_LIMITED');
     list.push(now);
     this.adminAttempts.set(key, list);
   }
 
+  /** ADM-08: email + password → adminAuthResult. Rate-limited per email and per IP. */
   async adminLogin(email: string, password: string, ip: string) {
-    this.rateLimitAdmin(`${email.toLowerCase()}|${ip}`);
-    const admin = await this.prisma.adminUser.findUnique({ where: { email: email.toLowerCase() } });
-    const ok = admin && admin.active ? await argonVerify(admin.passwordHash, password).catch(() => false) : false;
+    const em = email.toLowerCase();
+    this.rateLimitAdmin(`${em}|${ip}`, 10);
+    this.rateLimitAdmin(`email|${em}`, 30);
+    this.rateLimitAdmin(`ip|${ip}`, 50);
+    const admin = await this.prisma.adminUser.findUnique({ where: { email: em } });
+    const ok = admin && admin.active && admin.passwordHash ? await argonVerify(admin.passwordHash, password).catch(() => false) : false;
     if (!admin || !ok) throw fail('UNAUTHENTICATED');
-    const challengeToken = jwt.sign({ typ: 'admin-challenge', sub: admin.id }, config.jwtSignupSecret, { expiresIn: '5m' });
-    const secret = this.totpSecret(admin);
-    return { challengeToken, ...(config.otpDevEcho && secret ? { devTotp: totpCode(secret) } : {}) };
+    return this.startAdminSession(admin);
   }
 
-  private totpSecret(a: AdminUser): string | null {
-    if (!a.totpSecretEnc) return null;
-    try {
-      return aesDecrypt(Buffer.from(a.totpSecretEnc, 'base64'), 'totp').toString('utf8');
-    } catch {
-      return null;
-    }
-  }
-
-  async adminTotp(challengeToken: string, code: string) {
-    let sub: string;
-    try {
-      const c = jwt.verify(challengeToken, config.jwtSignupSecret) as { typ: string; sub: string };
-      if (c.typ !== 'admin-challenge') throw new Error('typ');
-      sub = c.sub;
-    } catch {
-      throw fail('TOTP_INVALID');
-    }
-    const admin = await this.prisma.adminUser.findUnique({ where: { id: sub } });
-    const secret = admin ? this.totpSecret(admin) : null;
-    if (!admin || !admin.active || !secret || !verifyTotp(secret, code)) throw fail('TOTP_INVALID');
+  private async startAdminSession(admin: AdminUser) {
     const refreshToken = randomToken();
     const s = await this.prisma.adminSession.create({
       data: { adminId: admin.id, refreshTokenHash: refreshHash(refreshToken), expiresAt: new Date(Date.now() + config.adminIdleMinutes * MIN) },
@@ -346,28 +329,19 @@ export class AuthService {
     return admin;
   }
 
-  /** Enrolment step 1: a fresh TOTP secret for the authenticator app (dev: also `devTotp`). */
+  /** Enrolment step 1: check the setup link and show whose account it is. Changes nothing. */
   async adminSetupStart(setupToken: string) {
     const admin = await this.setupAdmin(setupToken);
-    const secret = newTotpSecret();
-    await this.prisma.adminUser.update({ where: { id: admin.id }, data: { totpSecretEnc: aesEncrypt(secret, 'totp').toString('base64') } });
-    return {
-      email: admin.email,
-      totpSecret: secret,
-      otpauthUrl: `otpauth://totp/QCut:${encodeURIComponent(admin.email)}?secret=${secret}&issuer=QCut`,
-      ...(config.otpDevEcho ? { devTotp: totpCode(secret) } : {}),
-    };
+    return { email: admin.email };
   }
 
-  /** Enrolment step 2: set the password and prove the authenticator works; returns adminAuthResult. */
-  async adminSetup(setupToken: string, password: string, code: string) {
+  /** Enrolment step 2: set the password (once: the token stops working after this) → adminAuthResult (signed in). */
+  async adminSetup(setupToken: string, password: string) {
     const admin = await this.setupAdmin(setupToken);
-    const secret = this.totpSecret(admin);
-    if (!secret) throw fail('VALIDATION_FAILED', { path: 'setupToken', issue: 'Call /admin/auth/setup/start first' });
-    if (!verifyTotp(secret, code)) throw fail('TOTP_INVALID');
-    await this.prisma.adminUser.update({ where: { id: admin.id }, data: { passwordHash: await hashPassword(password) } });
-    const challengeToken = jwt.sign({ typ: 'admin-challenge', sub: admin.id }, config.jwtSignupSecret, { expiresIn: '5m' });
-    return this.adminTotp(challengeToken, code);
+    const passwordHash = await hashPassword(password);
+    const r = await this.prisma.adminUser.updateMany({ where: { id: admin.id, passwordHash: '' }, data: { passwordHash } });
+    if (!r.count) throw fail('UNAUTHENTICATED');
+    return this.startAdminSession({ ...admin, passwordHash });
   }
 
   async adminLogout(sessionId: string) {

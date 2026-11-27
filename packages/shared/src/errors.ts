@@ -26,7 +26,6 @@ export type ApiOnlyErrorCode =
   | 'ROLE_ALREADY_SET'
   | 'DEVICE_LIMIT'
   | 'ACCOUNT_BLOCKED'
-  | 'TOTP_INVALID'
   | 'PIN_REQUIRED'
   | 'PIN_INVALID'
   | 'PIN_NOT_SET'
@@ -77,7 +76,6 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   ROLE_ALREADY_SET: 409,
   DEVICE_LIMIT: 409,
   ACCOUNT_BLOCKED: 403,
-  TOTP_INVALID: 401,
   PIN_REQUIRED: 403,
   PIN_INVALID: 403,
   PIN_NOT_SET: 409,

@@ -14,7 +14,7 @@ const roleLabel = (r: AdminRole) => (r === 'AGENT' ? 'Field agent' : 'Super admi
 
 /**
  * Field agents & staff (ADM-04, ADM-08): list, create (returns a one-time 72 h setup token), re-issue a setup
- * token (lost password or authenticator) and deactivate (sessions revoked; deactivating yourself is refused).
+ * token (lost password) and deactivate (sessions revoked; deactivating yourself is refused).
  */
 export default function StaffPage() {
   const session = useSession();
@@ -40,7 +40,7 @@ export default function StaffPage() {
       <PageHeader
         eyebrow="Access · ADM-04, ADM-08"
         title="Field agents & staff"
-        subtitle="Staff sign in with email, password and an authenticator code, and are signed out after 30 minutes idle. Every write they make is audited."
+        subtitle="Staff sign in with email and password, and are signed out after 30 minutes idle. Every write they make is audited."
       />
       {issued && (
         <div className="mb-5">
@@ -122,7 +122,7 @@ export default function StaffPage() {
         onClose={() => setReset(null)}
         title={`Issue a new setup link for ${reset?.email ?? ''}?`}
         tone="danger"
-        description="For a lost password or authenticator. Their password and authenticator are reset and their sessions end; they enrol again with the new link (valid 72 hours)."
+        description="For a lost password. Their password is cleared and their sessions end; they choose a new one with the new link (valid 72 hours)."
         confirmLabel="Reset and issue link"
         onConfirm={(note) => reissue.mutateAsync({ id: reset!.id, note })}
       />

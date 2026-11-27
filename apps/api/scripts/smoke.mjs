@@ -75,9 +75,7 @@ async function signUp(role, name, ph = phone(), dev = device(ph)) {
 }
 
 async function adminLogin(email, password) {
-  const l = must(await api('POST', '/admin/auth/login', { email, password }), `admin login ${email}`);
-  const t = must(await api('POST', '/admin/auth/totp', { challengeToken: l.challengeToken, code: l.devTotp }), `admin TOTP ${email}`);
-  return t.tokens.accessToken;
+  return must(await api('POST', '/admin/auth/login', { email, password }), `admin login ${email}`).tokens.accessToken;
 }
 
 // ---------------------------------------------------------------- minimal Socket.IO v4 client over WebSocket
@@ -164,9 +162,8 @@ async function main() {
   check('client config exposes the join radius and the cutover', cc.values['queue.join_radius_km'] === 6 && cc.values['queue.day_cutover'] === '04:00', cc.values);
 
   console.log('\nAdmin web auth (ADM-08)');
-  const l = must(await api('POST', '/admin/auth/login', { email: 'super@qcut.local', password: 'Admin@1234' }), 'super-admin password step');
-  expectErr(await api('POST', '/admin/auth/totp', { challengeToken: l.challengeToken, code: l.devTotp === '000000' ? '111111' : '000000' }), 401, 'TOTP_INVALID', 'wrong TOTP');
-  const at = must(await api('POST', '/admin/auth/totp', { challengeToken: l.challengeToken, code: l.devTotp }), 'super-admin TOTP step');
+  const at = must(await api('POST', '/admin/auth/login', { email: 'super@qcut.local', password: 'Admin@1234' }), 'super-admin signs in with email + password');
+  check('no second step: tokens come straight back', !!at.tokens?.accessToken && !('challengeToken' in at), Object.keys(at));
   const admin = at.tokens.accessToken;
   check('admin result has role + capability', at.admin.role === 'SUPER_ADMIN' && at.admin.capabilities.includes('COMPLIANCE_READER'), at.admin);
   check('GET /admin/me', must(await api('GET', '/admin/me', undefined, at.tokens.accessToken), 'admin profile').email === 'super@qcut.local');
@@ -276,14 +273,14 @@ async function main() {
   const created = must(await api('POST', '/admin/admin-users', { email: `agent-${randomUUID().slice(0, 6)}@qcut.local`, role: 'AGENT' }, admin), 'super-admin creates a second agent');
   check('new staff gets a one-time setup token, no password yet', !!created.setupToken && created.setupPending === true && created.active, created);
   expectErr(await api('POST', '/admin/auth/login', { email: created.email, password: 'anything-at-all' }), 401, 'UNAUTHENTICATED', 'login before setup');
-  const st = must(await api('POST', '/admin/auth/setup/start', { setupToken: created.setupToken }), 'setup step 1: TOTP secret');
-  check('otpauth URL for the authenticator app', st.otpauthUrl.startsWith('otpauth://totp/') && /^[A-Z2-7]+$/.test(st.totpSecret), st);
-  expectErr(await api('POST', '/admin/auth/setup', { setupToken: created.setupToken, password: 'Agent2-Secret!', code: st.devTotp === '000000' ? '111111' : '000000' }), 401, 'TOTP_INVALID', 'setup with a wrong code');
-  const su2 = must(await api('POST', '/admin/auth/setup', { setupToken: created.setupToken, password: 'Agent2-Secret!', code: st.devTotp }), 'setup step 2: password + TOTP → signed in');
+  const st = must(await api('POST', '/admin/auth/setup/start', { setupToken: created.setupToken }), 'setup step 1: check the link');
+  check('setup link shows whose account it is', st.email === created.email, st);
+  expectErr(await api('POST', '/admin/auth/setup', { setupToken: created.setupToken, password: 'short' }), 400, 'VALIDATION_FAILED', 'setup with a too-short password');
+  const su2 = must(await api('POST', '/admin/auth/setup', { setupToken: created.setupToken, password: 'Agent2-Secret!' }), 'setup step 2: password → signed in');
   check('signed in as AGENT', su2.admin.role === 'AGENT', su2.admin);
   expectErr(await api('POST', '/admin/auth/setup/start', { setupToken: created.setupToken }), 401, 'UNAUTHENTICATED', 'setup token is single-use');
-  const l2 = must(await api('POST', '/admin/auth/login', { email: created.email, password: 'Agent2-Secret!' }), 'second agent signs in normally');
-  const agent2 = must(await api('POST', '/admin/auth/totp', { challengeToken: l2.challengeToken, code: l2.devTotp }), 'second agent TOTP').tokens.accessToken;
+  expectErr(await api('POST', '/admin/auth/setup', { setupToken: created.setupToken, password: 'Takeover-Secret!' }), 401, 'UNAUTHENTICATED', 'used setup token cannot set a new password');
+  const agent2 = must(await api('POST', '/admin/auth/login', { email: created.email, password: 'Agent2-Secret!' }), 'second agent signs in normally').tokens.accessToken;
   const staff = must(await api('GET', '/admin/admin-users', undefined, admin), 'staff list');
   check('staff list has the new agent, set up', staff.items.some((x) => x.id === created.id && !x.setupPending && x.active), staff.items.length);
   expectErr(await api('PATCH', `/agent/drafts/${draft.id}`, { name: 'Hijack' }, agent2), 403, 'AGENT_SCOPE', "another agent's draft");

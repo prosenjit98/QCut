@@ -86,17 +86,9 @@ export interface SetupTokenResult extends StaffView {
   setupToken: string;
   setupExpiresAt: number;
 }
-/** POST /admin/auth/login. `devTotp` only with OTP_DEV_ECHO=true (dev). */
-export interface AdminLoginResult {
-  challengeToken: string;
-  devTotp?: string;
-}
-/** POST /admin/auth/setup/start. */
+/** POST /admin/auth/setup/start: the setup token is valid for this account. */
 export interface AdminSetupStart {
   email: string;
-  totpSecret: string;
-  otpauthUrl: string;
-  devTotp?: string;
 }
 /** GET /admin/cities items. */
 export interface CityView {

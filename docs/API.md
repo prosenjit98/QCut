@@ -19,9 +19,9 @@ This is the contract for the three builders: the NestJS API (`apps/api`), the Ne
 - Device limits: an owner can have 2 devices, a customer 1 (`maxDevices`). A new sign-in beyond the limit returns `DEVICE_LIMIT`, and the client offers "sign out other device".
 - The role is chosen once at sign-up and is permanent (§2.1). A deleted account's phone stays bound to its role for 30 days (`RoleBinding`, `allowedSignupRole`), and a mismatch returns `ROLE_BOUND`.
 
-**Admins (ADM-08).** Admins sign in with email + password, then TOTP. They have a 30-min idle timeout. The role is `SUPER_ADMIN` or `AGENT`, with an optional `COMPLIANCE_READER` capability. With `OTP_DEV_ECHO=true` (dev only) `POST /admin/auth/login` also returns `devTotp`, the current code.
+**Admins (ADM-08).** Admins sign in with email + password (no second step). They have a 30-min idle timeout. The role is `SUPER_ADMIN` or `AGENT`, with an optional `COMPLIANCE_READER` capability. Sign-in is rate-limited: 10 attempts per email and IP, 30 per email and 50 per IP, each per 15 minutes (`RATE_LIMITED`).
 
-**Staff enrolment.** `POST /admin/admin-users` creates the account with no password and no TOTP and returns a one-time `setupToken` (72 h, also re-issued by `POST /admin/admin-users/:id/setup-token`). The new user calls `POST /admin/auth/setup/start` (gets the TOTP secret / `otpauth://` URL for an authenticator app), then `POST /admin/auth/setup` with a password and a current code, which signs them in. The token is single-use: it stops working once a password is set. A deactivated account (`AdminUser.active = false`) can't sign in and its sessions are revoked.
+**Staff enrolment.** `POST /admin/admin-users` creates the account with no password and returns a one-time `setupToken` (72 h, also re-issued by `POST /admin/admin-users/:id/setup-token`). The new user calls `POST /admin/auth/setup/start` (checks the token and returns the account's email), then `POST /admin/auth/setup` with a password, which signs them in. The token is single-use: it stops working once a password is set. A deactivated account (`AdminUser.active = false`) can't sign in and its sessions are revoked.
 
 **No account enumeration.** `POST /auth/otp/send` answers identically for registered and unregistered numbers (same shape, same channel rule). The channel that last worked is taken from the number's send log, not from the account.
 
@@ -39,11 +39,10 @@ This is the contract for the three builders: the NestJS API (`apps/api`), the Ne
 | POST | `/auth/signup` | signupToken | `signupRequest` | `authResult` | SIGNUP_TOKEN_INVALID, ROLE_BOUND, VALIDATION_FAILED | AUTH-03, L2, L7 |
 | POST | `/auth/refresh` | refresh token | `refreshRequest` | `authTokens` | UNAUTHENTICATED, TOKEN_EXPIRED | AUTH-02 |
 | POST | `/auth/logout` | any app user | `logoutRequest` | `okResponse` | — | AUTH-02 |
-| POST | `/admin/auth/login` | public | `adminLoginRequest` | `adminLoginResponse` | UNAUTHENTICATED, RATE_LIMITED | ADM-08 |
-| POST | `/admin/auth/totp` | challengeToken | `adminTotpRequest` | `adminAuthResult` | TOTP_INVALID | ADM-08 |
+| POST | `/admin/auth/login` | public | `adminLoginRequest` | `adminAuthResult` | UNAUTHENTICATED, RATE_LIMITED | ADM-08 |
 | POST | `/admin/auth/refresh` | admin refresh | `refreshRequest` (`deviceId` optional for admins; the web's stable `web-<uuid>` is accepted and ignored) | `authTokens` | UNAUTHENTICATED | ADM-08 |
-| POST | `/admin/auth/setup/start` | setupToken | `{ setupToken }` | `{ email, totpSecret, otpauthUrl, devTotp? }` | UNAUTHENTICATED | ADM-08 (staff enrolment step 1) |
-| POST | `/admin/auth/setup` | setupToken | `{ setupToken, password (10–200), code }` | `adminAuthResult` (signed in) | UNAUTHENTICATED, TOTP_INVALID | ADM-08 (step 2) |
+| POST | `/admin/auth/setup/start` | setupToken | `{ setupToken }` | `{ email }` | UNAUTHENTICATED | ADM-08 (staff enrolment step 1) |
+| POST | `/admin/auth/setup` | setupToken | `{ setupToken, password (10–200) }` | `adminAuthResult` (signed in) | UNAUTHENTICATED | ADM-08 (step 2) |
 | POST | `/admin/auth/logout` | admin | — | `okResponse` | — | ADM-08 |
 
 ## 2. Account (customer and owner)
@@ -307,7 +306,7 @@ All admin routes are under `/admin`. Every write is audited (`AuditLog` with per
 | GET | `/admin/audit` | SUPER_ADMIN | `auditQuery` | `auditListResponse` | — | ADM-08 |
 | GET | `/admin/admin-users` | SUPER_ADMIN | — | `{ items: staffView[] }` (`adminMe` + `active`, `setupPending`, `lastLoginAt`, `createdAt`) | — | ADM-08 |
 | POST | `/admin/admin-users` | SUPER_ADMIN | `adminUserCreateRequest` | `staffView` + `{ setupToken, setupExpiresAt }` | VALIDATION_FAILED (≤ 2 compliance readers, SUPER_ADMIN only) | ADM-08 |
-| POST | `/admin/admin-users/:id/setup-token` | SUPER_ADMIN | `adminNoteRequest` | `staffView` + `{ setupToken, setupExpiresAt }` (password and TOTP reset, sessions revoked) | NOT_FOUND | ADM-08 |
+| POST | `/admin/admin-users/:id/setup-token` | SUPER_ADMIN | `adminNoteRequest` | `staffView` + `{ setupToken, setupExpiresAt }` (password cleared, sessions revoked) | NOT_FOUND | ADM-08 |
 | POST | `/admin/admin-users/:id/deactivate` | SUPER_ADMIN | `adminNoteRequest` | `staffView` (`active: false`, sessions revoked) | FORBIDDEN (self), NOT_FOUND | ADM-08 |
 | GET | `/admin/compliance/requests` | COMPLIANCE_READER | — | `{ items: complianceRequestView[] }` (newest first) | FORBIDDEN | ADM-09 |
 | POST | `/admin/compliance/requests` | SUPER_ADMIN + COMPLIANCE_READER | `complianceRequestCreate` | `complianceRequestView` | — | ADM-09 |
@@ -371,7 +370,7 @@ The source is `ERROR_HTTP_STATUS` and `ERROR_CODES` in `packages/shared/src/erro
 | HTTP | Codes |
 |---|---|
 | 400 | VALIDATION_FAILED, INVALID_PHONE, OTP_INVALID, OTP_EXPIRED, HOURS_INVALID, CONFIG_INVALID, SCOPE_NOT_ALLOWED, OUT_OF_RANGE, ABOVE_ADMIN_VALUE, CHAIRS_OUT_OF_RANGE, BREAK_INVALID, PARTY_TOO_LARGE, NOTE_TOO_LONG, NAME_TOO_LONG |
-| 401 | UNAUTHENTICATED, TOKEN_EXPIRED, SIGNUP_TOKEN_INVALID, TOTP_INVALID |
+| 401 | UNAUTHENTICATED, TOKEN_EXPIRED, SIGNUP_TOKEN_INVALID |
 | 403 | FORBIDDEN, FORBIDDEN_ACTOR, NOT_OWN_ENTRY, FEATURE_OFF, ACCOUNT_BLOCKED, PIN_REQUIRED, PIN_INVALID, FEEDBACK_NOT_ALLOWED, FEEDBACK_EDIT_EXPIRED, CONFIG_LOCKED, NOT_OWNER_EDITABLE, COMPLIANCE_REQUEST_REQUIRED, AGENT_SCOPE, SALON_SUSPENDED, JOIN_RESTRICTED |
 | 404 | NOT_FOUND, SALON_NOT_FOUND, QUEUE_DAY_NOT_FOUND, ENTRY_NOT_FOUND, CHAIR_NOT_FOUND, UNKNOWN_CONFIG_KEY |
 | 409 | IDEMPOTENCY_CONFLICT, ROLE_BOUND, ROLE_ALREADY_SET, DEVICE_LIMIT, PIN_NOT_SET, SALON_EXISTS, QUEUE_ALREADY_OPEN, DELETE_BLOCKED_QUEUE_OPEN, DELETE_BLOCKED_SERVING, ROLE_CONVERSION_NOT_ALLOWED, INVALID_TRANSITION, STALE_VERSION, ALREADY_DONE, QUEUE_NOT_OPEN, QUEUE_CLOSING, QUEUE_CLOSED, ON_BREAK, OWNER_OFFLINE_FROZEN, AUTO_CALL_ON, NO_FREE_CHAIR, NO_CALLABLE_ENTRY, ALL_CHAIRS_BUSY, CHAIR_INACTIVE, CHAIR_BUSY, CHAIRS_IN_USE, NOT_ON_BREAK, REJOIN_USED, MISS_FINALISED, RESTORE_NOT_ALLOWED, UNDO_NOT_AVAILABLE, UNDO_EXPIRED, UNDO_CHAIR_TAKEN, NUDGE_WALK_IN, ALREADY_CONFIRMED, DUPLICATE_ENTRY_ID, CUSTOMER_HAS_ACTIVE_ENTRY, REOPEN_NOT_ALLOWED, ALREADY_IN_QUEUE |

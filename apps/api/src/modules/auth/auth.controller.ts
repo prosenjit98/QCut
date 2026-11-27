@@ -1,7 +1,6 @@
 import { Body, Controller, HttpCode, Post, Req } from '@nestjs/common';
 import {
   adminLoginRequestSchema,
-  adminTotpRequestSchema,
   logoutRequestSchema,
   otpSendRequestSchema,
   otpVerifyRequestSchema,
@@ -79,21 +78,13 @@ export class AuthController {
 export class AdminAuthController {
   constructor(private readonly auth: AuthService) {}
 
-  /** ADM-08 step 1. With OTP_DEV_ECHO=true (dev only) the response also carries `devTotp`. */
+  /** ADM-08: email + password → adminAuthResult (signed in). */
   @Public()
   @Post('login')
   @HttpCode(200)
   login(@Body() raw: unknown, @Req() req: Request) {
     const b = parse(adminLoginRequestSchema, raw);
     return this.auth.adminLogin(b.email, b.password, clientIp(req));
-  }
-
-  @Public()
-  @Post('totp')
-  @HttpCode(200)
-  totp(@Body() raw: unknown) {
-    const b = parse(adminTotpRequestSchema, raw);
-    return this.auth.adminTotp(b.challengeToken, b.code);
   }
 
   @Public()
@@ -104,7 +95,7 @@ export class AdminAuthController {
     return this.auth.adminRefresh(b.refreshToken);
   }
 
-  /** Staff enrolment (ADM-08), step 1: the TOTP secret for the authenticator app. */
+  /** Staff enrolment (ADM-08), step 1: check the setup token → `{ email }`. */
   @Public()
   @Post('setup/start')
   @HttpCode(200)
@@ -112,13 +103,13 @@ export class AdminAuthController {
     return this.auth.adminSetupStart(parse(z.object({ setupToken: z.string().min(10) }), raw).setupToken);
   }
 
-  /** Step 2: choose a password (10–200 chars) and confirm a TOTP code → adminAuthResult (signed in). */
+  /** Step 2: choose a password (10–200 chars) → adminAuthResult (signed in). */
   @Public()
   @Post('setup')
   @HttpCode(200)
   setup(@Body() raw: unknown) {
-    const b = parse(z.object({ setupToken: z.string().min(10), password: z.string().min(10).max(200), code: z.string().regex(/^\d{6}$/) }), raw);
-    return this.auth.adminSetup(b.setupToken, b.password, b.code);
+    const b = parse(z.object({ setupToken: z.string().min(10), password: z.string().min(10).max(200) }), raw);
+    return this.auth.adminSetup(b.setupToken, b.password);
   }
 
   @Roles('SUPER_ADMIN', 'AGENT')

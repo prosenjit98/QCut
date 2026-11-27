@@ -235,7 +235,7 @@ Works one-handed on a 5.5" phone and two-pane on a 10" tablet. Targets are at le
 | ADM-05 | **Customers and accounts** (`SUPER_ADMIN`): exact-phone search (audited), entries, miss count, void a miss, **manual block** (restriction reason ADMIN), lift a cool-off, force logout, and role conversion for mistaken sign-ups as an **audited support action** (reason and ticket required; L1). |
 | ADM-06 | **Feedback moderation:** filter low or reported ratings, **hide a comment**, **exclude a rating** (fraud) with a reason. The average recalculates. |
 | ADM-07 | **Reference data:** city and **zones** (the enabled-area lists, §1.6); areas (with Bengali names); salon types; service templates and durations; feedback tags; **read-only notification templates** with their DLT and WhatsApp IDs. |
-| ADM-08 | **Access and audit:** email + password + TOTP, with a 30-min idle timeout. Roles are `SUPER_ADMIN` and `AGENT`. Every write is audited, with **personal-data fields stored as field name + hash** (BR-22). |
+| ADM-08 | **Access and audit:** email + password (no authenticator step, owner decision 2026-11-27), with a 30-min idle timeout and rate-limited sign-in. Roles are `SUPER_ADMIN` and `AGENT`. Every write is audited, with **personal-data fields stored as field name + hash** (BR-22). |
 | ADM-09 | **Retention and compliance log:** purge jobs implement §10.2. A **sealed compliance log** (DPDP Rule 8(3)) is encrypted and append-only. Two named roles can read it, every read is audited, it's used only for Seventh Schedule requests, and entries are **erased 1 year after processing**. **Live before 13 May 2027.** *Acceptance:* a purged walk-in name is absent from the live store and events but present in the sealed log. A sealed-log read without an approved request ID is refused and alerted. A 1-year-old record is gone. |
 
 ### 4.8 Maps and location (MAP)
@@ -289,7 +289,7 @@ Resolution is in BR-24. New scopes (City, Salon type) are new enum values, with 
 | **User** | phone (unique), role (CUSTOMER / OWNER), displayName, language, status (ACTIVE / BLOCKED / DELETED), consentVersion, fallbackChannel (WHATSAPP / SMS / NONE), ageConfirmedAt |
 | **Device** | userId, platform, pushToken, refreshTokenHash, **lastHeartbeatAt**, **lastPingAckAt**, boardMode |
 | **OtpChallenge / RoleBinding** | phone, channel, codeHash, expiresAt, attempts · phoneHash, role, until |
-| **AdminUser** | email, passwordHash, totpSecret, role (SUPER_ADMIN / AGENT) |
+| **AdminUser** | email, passwordHash, role (SUPER_ADMIN / AGENT) |
 | **City / Zone / Area** | city: centre, radius · zone: name, enabled · area: name, nameBn, PIN, centroid, zoneId |
 | **Salon** | code, ownerUserId, name, type, address, areaId, lat, lng, pinAccuracyM, pinSource (OWNER / AGENT), phone?, showPhone, privacyBoard, **womenKidsOnly**, hours, closedToday, **closedTodayReason**, chairsTotal, photos, **ownerPinHash**, **status** (DRAFT / SUBMITTED / VERIFIED / CHANGES_REQUESTED / REJECTED / **SUSPENDED** / ARCHIVED), ratingAvg, ratingCount, learnedMinutes |
 | **Service** | salonId, name, durationMin, priceFrom?, queueable |
@@ -494,7 +494,7 @@ stateDiagram-v2
 | NFR-06 | **Devices:** Android 8+, iOS 15+, phone and tablet, both orientations. The latest 2 versions of Chrome, Edge and Firefox for admin. |
 | NFR-07 | **Accessibility:** WCAG 2.1 AA using the §12 pairs, with a **CI contrast test**. Dynamic text and screen-reader labels. Status is shown by icon + text + colour. |
 | NFR-08 | **Localisation:** Bengali, English and Hindi (§1.6). Indian formats. Times and dates in the user's language: Bengali digits in Bengali, Latin digits in Hindi (D-41); counts and tokens stay Western. Proper singular / plural forms. |
-| NFR-09 | **Security:** hashed and rate-limited OTP; JWT valid for 15 min, with rotating refresh tokens; TLS 1.2+; personal data encrypted at rest; role (RBAC) and config checks on every call; admin TOTP; least-privilege `AGENT` role; OWASP MASVS and ASVS L2. **No keys in the repo.** |
+| NFR-09 | **Security:** hashed and rate-limited OTP; JWT valid for 15 min, with rotating refresh tokens; TLS 1.2+; personal data encrypted at rest; role (RBAC) and config checks on every call; rate-limited admin password sign-in; least-privilege `AGENT` role; OWASP MASVS and ASVS L2. **No keys in the repo.** |
 | NFR-10 | **Scale (Kolkata):** designed for 500 salons, 50,000 customers and 10,000 entries a day. **Load-tested at 10× the average hourly rate** (the Durga Puja run-up), with the sweeper and 2 API instances. Year 1: 10,000 salons without a redesign. |
 | NFR-11 | **Operations:** logs, metrics, Sentry. Alerts on sweeper lag, socket lag, push and ping failures, OTP delivery and spend. Point-in-time recovery (RPO 15 min, RTO 4 h). **Data hosted in India.** Server IST time is authoritative. |
 

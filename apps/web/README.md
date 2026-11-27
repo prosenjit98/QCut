@@ -26,9 +26,9 @@ The API is expected on `http://localhost:4100/api/v1`. Copy `.env.example` to `.
 
 ## Sign-in and roles
 
-Staff sign in with email and password, then a 6-digit authenticator (TOTP) code (ADM-08). With the API's `OTP_DEV_ECHO=true`, the code step shows the dev TOTP (`devTotp`) with a "Use" button. Sessions sign out after 30 minutes idle. The profile and role come from `GET /admin/me`; an `AGENT_SCOPE` answer confirms a field agent.
+Staff sign in with email and password (ADM-08). Sessions sign out after 30 minutes idle. The profile and role come from `GET /admin/me`; an `AGENT_SCOPE` answer confirms a field agent.
 
-New staff: an admin creates the account at `/admin/staff` and hands over the one-time setup link (`/setup#token=…`, 72 h). On `/setup` the person adds the secret to an authenticator app, then sets a password with a current code and is signed in. "New setup link" on the staff page resets a lost password or authenticator.
+New staff: an admin creates the account at `/admin/staff` and hands over the one-time setup link (`/setup#token=…`, 72 h). On `/setup` the person chooses a password and is signed in. "New setup link" on the staff page resets a lost password.
 - `SUPER_ADMIN` lands on `/admin`. The sealed compliance log appears only for accounts with the `COMPLIANCE_READER` capability.
 - `AGENT` (field agent) lands on `/agent`. Agents can only create draft salons, capture on-site pins and add photos. Every `/admin` route redirects them back.
 
@@ -39,7 +39,7 @@ These UI gates are a convenience. The API enforces roles on every call.
 | Route | Purpose |
 |---|---|
 | `/` | Public landing page (static, indexable): what QCut does for customers and salon owners, the Kolkata pilot, FAQ. Code in `src/components/landing/`. A discreet "Staff sign in" link in the header and footer goes to `/login` |
-| `/login` | Email + password, then TOTP. An already signed-in session goes straight to its home (`/admin` or `/agent`) |
+| `/login` | Email + password. An already signed-in session goes straight to its home (`/admin` or `/agent`) |
 | `/setup` | Public staff enrolment with a setup token |
 | `/admin` | Dashboard: 6 live tiles (incl. completed today) over the socket `admin` room, zone filter, pilot seed targets |
 | `/admin/salons`, `/admin/salons/[id]` | Search and filters. The detail page has profile, pin map, the read-only live owner board (`GET /admin/salons/:id/queue` + `salon:<id>:owner`) with admin Remove per entry, ratings, actions, per-salon config and history |

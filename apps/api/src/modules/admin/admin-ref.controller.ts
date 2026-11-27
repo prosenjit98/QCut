@@ -285,7 +285,7 @@ export class AdminRefController {
   }
 
   /**
-   * ADM-08. A new staff account has no password or TOTP yet. The response carries a one-time
+   * ADM-08. A new staff account has no password yet. The response carries a one-time
    * `setupToken` (72 h) that the creating admin hands over; the new user enrols with
    * POST /admin/auth/setup/start, then POST /admin/auth/setup.
    */
@@ -298,12 +298,12 @@ export class AdminRefController {
       throw fail('VALIDATION_FAILED', { path: 'capabilities', issue: 'At most 2 compliance readers (D-01)' });
     }
     const created = await this.write(a.id, 'ADMIN_USER_CREATE', 'AdminUser', (tx) =>
-      tx.adminUser.create({ data: { email: b.email.toLowerCase(), role: b.role, capabilities: b.capabilities, passwordHash: '', totpSecretEnc: null } }),
+      tx.adminUser.create({ data: { email: b.email.toLowerCase(), role: b.role, capabilities: b.capabilities, passwordHash: '' } }),
     );
     return { ...this.staffView(created), ...adminSetupToken(created.id) };
   }
 
-  /** Lost password or authenticator: back to "setup pending" with a new setup token (sessions revoked). */
+  /** Lost password: back to "setup pending" with a new setup token (sessions revoked). */
   @Post('admin-users/:id/setup-token')
   @HttpCode(200)
   async resetSetup(@CurrentUser() a: Principal, @Param('id') id: string, @Body() raw: unknown) {
@@ -311,7 +311,7 @@ export class AdminRefController {
     if (!(await this.prisma.adminUser.findUnique({ where: { id } }))) throw fail('NOT_FOUND');
     const u = await this.prisma.$transaction(async (tx) => {
       await tx.adminSession.updateMany({ where: { adminId: id, revokedAt: null }, data: { revokedAt: new Date() } });
-      const u = await tx.adminUser.update({ where: { id }, data: { passwordHash: '', totpSecretEnc: null, active: true } });
+      const u = await tx.adminUser.update({ where: { id }, data: { passwordHash: '', active: true } });
       await this.audit.log(tx, { actorType: 'ADMIN', actorId: a.id, action: 'ADMIN_USER_SETUP_RESET', targetType: 'AdminUser', targetId: id, meta: { note: b.note } });
       return u;
     });

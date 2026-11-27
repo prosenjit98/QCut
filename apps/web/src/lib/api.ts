@@ -8,7 +8,7 @@ const KEY = 'qcut.admin.session';
 const DEVICE_KEY = 'qcut.admin.device';
 const SESSION_EVENT = 'qcut:session';
 
-/** Admin session (ADM-08): tokens from /admin/auth/totp plus the admin profile returned with them. */
+/** Admin session (ADM-08): tokens from /admin/auth/login (or /setup) plus the admin profile returned with them. */
 export interface Session {
   tokens: AuthTokens;
   admin: AdminMe;

@@ -93,10 +93,9 @@ This command:
 - Creates the first super-admin for `BOOTSTRAP_ADMIN_EMAIL` and prints a **one-time setup link**, valid for 72 hours.
 
 Open the link in a browser:
-1. Scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator, etc.).
-2. Choose a password.
-3. Sign in at `https://qcut.example.in/login`.
-4. Add the other staff from *Staff*. Each new person gets their own setup link.
+1. Choose a password (at least 10 characters). You are then signed in.
+2. Next time, sign in at `https://qcut.example.in/login` with your email and password.
+3. Add the other staff from *Staff*. Each new person gets their own setup link. A lost password is reset the same way (*Staff* → *New setup link*).
 
 The command never deletes or overwrites anything and is safe to run again. If the link expires before it is used, run it again for a new one.
 
@@ -224,5 +223,6 @@ docker compose down                     # stop (data volumes are kept)
   - The queue sweeper elects a leader with a Postgres advisory lock, but Socket.IO fan-out across several API containers needs Redis, which isn't set up yet.
   - To add replicas later: add Redis (`REDIS_URL`), and set `MIGRATE_ON_START=false` and `JOBS_ENABLED=false` on the extra containers.
 - **Times** are Indian Standard Time. All containers set `TZ=Asia/Kolkata`; business days follow the configured cut-over.
-- **OTP echo is always off in production**, whatever `.env` says. Admin sign-in needs the authenticator app.
+- **OTP echo is always off in production**, whatever `.env` says.
+- **Admin sign-in is email + password only.** Give every staff member a strong, unique password (a password manager helps). Sign-in attempts are rate-limited.
 - **Health checks:** API `GET /api/v1/health`; website `GET /`.

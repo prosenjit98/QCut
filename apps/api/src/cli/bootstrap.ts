@@ -5,7 +5,7 @@
  *
  * 1. Inserts the Kolkata pilot reference data that is missing (city, zones, areas, service templates, feedback tags).
  * 2. If no super-admin exists yet, creates one for BOOTSTRAP_ADMIN_EMAIL (no password yet) and prints a one-time
- *    setup link (valid 72 h). The admin opens it, scans the authenticator QR code and chooses a password.
+ *    setup link (valid 72 h). The admin opens it and chooses a password.
  *    If that account exists but setup was never finished, a fresh link is printed instead.
  *
  * The dev demo seed (prisma/seed.ts) is a different thing: it WIPES every table. Never run it on a real server.
@@ -80,7 +80,7 @@ async function firstAdmin() {
   }
   const admin =
     existing ??
-    (await prisma.adminUser.create({ data: { email, role: 'SUPER_ADMIN', capabilities: ['COMPLIANCE_READER'], passwordHash: '', totpSecretEnc: null } }));
+    (await prisma.adminUser.create({ data: { email, role: 'SUPER_ADMIN', capabilities: ['COMPLIANCE_READER'], passwordHash: '' } }));
   log(`${existing ? 'setup still pending for' : 'created super-admin'} ${email}`);
   log('one-time setup link (valid 72 hours, keep it private):');
   console.log(`\n  ${setupLink(admin.id)}\n`);

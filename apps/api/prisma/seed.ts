@@ -32,7 +32,7 @@ import {
   SalonType,
 } from '@qcut/shared';
 import { randomUUID } from 'node:crypto';
-import { aesEncrypt, newTotpSecret, piiHash } from '../src/common/crypto';
+import { piiHash } from '../src/common/crypto';
 import { dayToRow, entryToRow } from '../src/modules/queue/snapshot';
 import { AREAS, KOLKATA, TAGS, TEMPLATES, ZONES } from '../src/reference-data';
 
@@ -138,19 +138,16 @@ async function main() {
   }
   for (const t of TAGS) await prisma.feedbackTag.create({ data: t });
 
-  // ---- admin web (ADM-08): password + TOTP. With OTP_DEV_ECHO=true the login response carries devTotp.
+  // ---- admin web (ADM-08): email + password.
   const admins = [
     { email: 'super@qcut.local', password: 'Admin@1234', role: 'SUPER_ADMIN' as const, capabilities: ['COMPLIANCE_READER' as const] },
     { email: 'compliance@qcut.local', password: 'Admin@1234', role: 'SUPER_ADMIN' as const, capabilities: ['COMPLIANCE_READER' as const] },
     { email: 'agent@qcut.local', password: 'Agent@1234', role: 'AGENT' as const, capabilities: [] },
   ];
   const adminIds = new Map<string, string>();
-  const totp: Record<string, string> = {};
   for (const a of admins) {
-    const secret = newTotpSecret();
-    totp[a.email] = secret;
     const row = await prisma.adminUser.create({
-      data: { email: a.email, passwordHash: await argonHash(a.password), role: a.role, capabilities: a.capabilities, totpSecretEnc: aesEncrypt(secret, 'totp').toString('base64') },
+      data: { email: a.email, passwordHash: await argonHash(a.password), role: a.role, capabilities: a.capabilities },
     });
     adminIds.set(a.email, row.id);
   }
@@ -329,8 +326,8 @@ async function main() {
 
   // ---- an agent-created draft waiting for its owner (ADM-04): visible at GET /owner/drafts for 9000000109
   console.log('Seed complete.');
-  console.log('  Admin web (TOTP shown as devTotp on login when OTP_DEV_ECHO=true):');
-  for (const a of admins) console.log(`    ${a.role.padEnd(11)} ${a.email.padEnd(24)} ${a.password}   TOTP secret ${totp[a.email]}`);
+  console.log('  Admin web (email + password):');
+  for (const a of admins) console.log(`    ${a.role.padEnd(11)} ${a.email.padEnd(24)} ${a.password}`);
   console.log('  App (OTP echoed as devOtp): owners 9000000101-9000000109 (PIN 1234), customers 9000000201-9000000210');
 }
 

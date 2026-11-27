@@ -319,13 +319,11 @@ model OtpSend {
   @@index([at])
 }
 
-/// Admin-web staff (ADM-08): email + password + TOTP, 30-min idle timeout.
+/// Admin-web staff (ADM-08): email + password, 30-min idle timeout. passwordHash '' = setup pending.
 model AdminUser {
   id            String            @id @default(cuid())
   email         String            @unique
   passwordHash  String
-  /// Encrypted TOTP secret.
-  totpSecretEnc String?
   role          AdminRole
   capabilities  AdminCapability[]
   active        Boolean           @default(true)

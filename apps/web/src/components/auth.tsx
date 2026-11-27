@@ -22,7 +22,7 @@ export function AuthShell({ eyebrow, title, subtitle, children }: { eyebrow?: st
           <ul className="mt-8 space-y-4 text-sm text-teal-50/90">
             {(
               [
-                { icon: 'shield', t: 'Password + authenticator code for every staff account' },
+                { icon: 'shield', t: 'Personal sign-in for every staff account' },
                 { icon: 'receipt', t: 'Every change is recorded in the audit log' },
                 { icon: 'clock', t: 'Signed out automatically after 30 minutes idle' },
               ] as { icon: IconName; t: string }[]
@@ -210,25 +210,5 @@ export function TextLink({ children, ...p }: React.ButtonHTMLAttributes<HTMLButt
     <button type="button" {...p} className={cx('text-sm font-semibold text-teal-deep underline-offset-4 transition hover:underline', p.className)}>
       {children}
     </button>
-  );
-}
-
-/** Dev-only hint: the API echoes the current TOTP as `devTotp` when OTP_DEV_ECHO=true (never in production). */
-export function DevCode({ code, onUse }: { code?: string; onUse?: (c: string) => void }) {
-  if (!code) return null;
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl border border-dashed border-amber-300 bg-chip-warn-bg px-4 py-2.5 text-xs text-chip-warn-fg">
-      <span>
-        Development code: <b className="font-mono text-sm tracking-widest">{code}</b>
-      </span>
-      <span className="flex items-center gap-2">
-        {onUse && (
-          <button type="button" className="font-semibold underline underline-offset-2" onClick={() => onUse(code)}>
-            Use
-          </button>
-        )}
-        <span className="rounded-full bg-amber-200/70 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">dev only</span>
-      </span>
-    </div>
   );
 }
