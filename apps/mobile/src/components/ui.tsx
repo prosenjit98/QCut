@@ -70,6 +70,22 @@ export function useLoop(duration = 1200, enabled = true): Animated.Value {
   return v;
 }
 
+/** 0 → 1 once on mount (entrances). Already 1 when motion is reduced. */
+export function useEntrance(duration = 300, delay = 0): Animated.Value {
+  const reduced = useReducedMotion();
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduced) {
+      v.setValue(1);
+      return;
+    }
+    const a = Animated.timing(v, { toValue: 1, duration, delay, easing: Easing.out(Easing.cubic), useNativeDriver: true });
+    a.start();
+    return () => a.stop();
+  }, [v, duration, delay, reduced]);
+  return v;
+}
+
 // ---------------------------------------------------------------- text
 
 const SIZES = { display: TYPE.display, h1: TYPE.h1, h2: TYPE.h2, h3: TYPE.h3, body: TYPE.body, callout: 14, small: TYPE.small, label: TYPE.label } as const;
@@ -161,7 +177,18 @@ export function Screen({
 }) {
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
-  const body = <View style={[{ padding: S.lg, paddingBottom: (tabs ? TAB_BAR_SPACE : S.xxxl) + insets.bottom }, contentStyle]}>{children}</View>;
+  // Content glides up into place when the screen opens.
+  const enter = useEntrance(340);
+  const body = (
+    <Animated.View
+      style={[
+        { padding: S.lg, paddingBottom: (tabs ? TAB_BAR_SPACE : S.xxxl) + insets.bottom, opacity: enter, transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }] },
+        contentStyle,
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <HeaderBar>
@@ -439,8 +466,9 @@ export function Badge({ text, tone = 'muted', icon }: { text: string; tone?: Ton
 
 export function Banner({ tone = 'warn', icon = 'alert-circle', text, action, onAction }: { tone?: 'warn' | 'info' | 'bad' | 'ok'; icon?: IconName; text: string; action?: string; onAction?: () => void }) {
   const c = TONE[tone];
+  const enter = useEntrance(260);
   return (
-    <View style={[s.banner, { backgroundColor: c.bg }]} accessibilityRole="alert">
+    <Animated.View style={[s.banner, { backgroundColor: c.bg, opacity: enter, transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [-6, 0] }) }] }]} accessibilityRole="alert">
       <Icon name={icon} size={20} color={c.fg} />
       <T variant="small" bold color={c.fg} style={{ flex: 1 }}>
         {text}
@@ -452,7 +480,7 @@ export function Banner({ tone = 'warn', icon = 'alert-circle', text, action, onA
           </T>
         </Pressable>
       )}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -603,15 +631,18 @@ export function KV({ k, v }: { k: string; v: ReactNode }) {
 
 /** Empty state: the icon on soft concentric halos, a title, a hint and an optional action. */
 export function Empty({ icon = 'sparkles-outline', title, body, action, onAction }: { icon?: IconName; title: string; body?: string; action?: string; onAction?: () => void }) {
+  const reduced = useReducedMotion();
+  const float = useLoop(2600, !reduced);
+  const enter = useEntrance(420);
   return (
-    <View style={{ alignItems: 'center', paddingVertical: 40, paddingHorizontal: 16, gap: 8 }}>
-      <View style={s.emptyHalo2}>
+    <Animated.View style={{ alignItems: 'center', paddingVertical: 40, paddingHorizontal: 16, gap: 8, opacity: enter, transform: [{ scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }] }}>
+      <Animated.View style={[s.emptyHalo2, { transform: [{ scale: float.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) }] }]}>
         <View style={s.emptyHalo1}>
-          <View style={s.emptyIcon}>
+          <Animated.View style={[s.emptyIcon, { transform: [{ translateY: float.interpolate({ inputRange: [0, 1], outputRange: [2, -3] }) }] }]}>
             <Icon name={icon} size={30} color={C.tealDeep} />
-          </View>
+          </Animated.View>
         </View>
-      </View>
+      </Animated.View>
       <T variant="h3" center style={{ marginTop: 6 }}>
         {title}
       </T>
@@ -621,7 +652,7 @@ export function Empty({ icon = 'sparkles-outline', title, body, action, onAction
         </T>
       )}
       {!!action && <Button title={action} onPress={onAction} style={{ marginTop: 10, alignSelf: 'stretch' }} />}
-    </View>
+    </Animated.View>
   );
 }
 

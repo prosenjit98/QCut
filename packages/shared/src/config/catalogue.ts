@@ -1,6 +1,6 @@
 /**
  * Config catalogue (§4.9). ConfigDefinition lives in code; ConfigValue rows live in the DB.
- * 21 admin-exposed keys (`exposed: true`) + internal tunables (`exposed: false`).
+ * 25 admin-exposed keys (`exposed: true`) + internal tunables (`exposed: false`).
  * Feature flags are boolean keys with `flag: true` in the same model.
  */
 import type { ConfigScope, PaidChannel, SalonType } from '../types';
@@ -11,7 +11,7 @@ export type ConfigEffect = 'live' | 'next_day';
 
 /** Typed effective values. Every key in the catalogue appears here exactly once. */
 export interface ConfigValues {
-  // ---- admin-exposed (21) ----
+  // ---- admin-exposed (25) ----
   'queue.remote_join.enabled': boolean;
   'queue.auto_call': boolean;
   'queue.missed_grace_min': number;
@@ -33,6 +33,10 @@ export interface ConfigValues {
   'verification.required_before_listing': boolean;
   'notify.turn_fallback': PaidChannel[];
   'eta.show': boolean;
+  'engagement.reels.enabled': boolean;
+  'presence.ping_after_min': number;
+  'presence.freeze_after_min': number;
+  'presence.join_block_after_min': number;
   // ---- internal tunables ----
   'otp.ttl_min': number;
   'otp.whatsapp_to_sms_sec': number;
@@ -58,9 +62,6 @@ export interface ConfigValues {
   'queue.note_max_chars': number;
   'queue.walk_in_name_max_chars': number;
   'presence.heartbeat_sec': number;
-  'presence.ping_after_min': number;
-  'presence.freeze_after_min': number;
-  'presence.join_block_after_min': number;
   'presence.auto_miss_within_min': number;
   'notify.turn_ack_timeout_sec': number;
   'location.fix_max_age_sec': number;
@@ -141,7 +142,7 @@ function internal<K extends ConfigKey>(key: K, d: Omit<Def<K>, 'scopes'> & { sco
 
 /** The full catalogue, in admin display order. */
 export const CONFIG_CATALOGUE = [
-  // ------------------------------------------------------------------ 21 admin-exposed keys
+  // ------------------------------------------------------------------ 25 admin-exposed keys
   exposed('queue.remote_join.enabled', { type: 'boolean', default: true, scopes: GS, flag: true, clientVisible: true, description: 'Admin kill switch for online (app) joins. Owners use the daily "Stop online joins" toggle instead.' }),
   exposed('queue.auto_call', { type: 'boolean', default: true, scopes: GS, ownerEditable: true, clientVisible: true, description: 'Call the next callable entry automatically when a chair frees up. Off = owner taps Call next.' }),
   exposed('queue.missed_grace_min', { type: 'int', default: 5, min: 2, max: 30, unit: 'min', scopes: GS, ownerEditable: true, clientVisible: true, description: 'Grace after a call before the entry can be marked missed. Snapshotted on the entry at join.' }),
@@ -163,6 +164,11 @@ export const CONFIG_CATALOGUE = [
   exposed('verification.required_before_listing', { type: 'boolean', default: true, scopes: G, flag: true, description: 'Only VERIFIED salons are listed and take online joins.' }),
   exposed('notify.turn_fallback', { type: 'channelSet', default: ['WHATSAPP', 'SMS'], options: ['WHATSAPP', 'SMS'], scopes: G, clientVisible: true, description: 'Paid channels allowed for the turn-alert fallback (empty = none).' }),
   exposed('eta.show', { type: 'boolean', default: true, scopes: GS, flag: true, clientVisible: true, description: 'Show wait ranges to customers.' }),
+  exposed('engagement.reels.enabled', { type: 'boolean', default: true, scopes: GS, flag: true, clientVisible: true, description: 'Reels while you wait on My Queue (salon links first, then QCut picks).' }),
+  // Salon response buffer (BR-16): how long the owner app may stay silent before each step. Steps must stay in order.
+  exposed('presence.ping_after_min', { type: 'number', default: 3, min: 1, max: 30, scopes: GS, unit: 'min', description: 'Salon response buffer, step 1: owner app silent this long → QCut quietly pings the owner’s phone.' }),
+  exposed('presence.freeze_after_min', { type: 'number', default: 5, min: 1, max: 60, scopes: GS, unit: 'min', description: 'Salon response buffer, step 2: silent this long → customers see "Salon not responding"; calls and grace timers pause.' }),
+  exposed('presence.join_block_after_min', { type: 'number', default: 10, min: 1, max: 120, scopes: GS, unit: 'min', description: 'Salon response buffer, step 3: silent this long → new online joins are blocked.' }),
 
   // ------------------------------------------------------------------ internal tunables
   internal('otp.ttl_min', { type: 'int', default: 5, min: 1, max: 15, unit: 'min', description: 'OTP validity.' }),
@@ -189,9 +195,6 @@ export const CONFIG_CATALOGUE = [
   internal('queue.note_max_chars', { type: 'int', default: 80, min: 0, max: 200, description: 'Join note length (CUS-01).', clientVisible: true }),
   internal('queue.walk_in_name_max_chars', { type: 'int', default: 20, min: 0, max: 40, description: 'Walk-in first name length (QUE-04).', clientVisible: true }),
   internal('presence.heartbeat_sec', { type: 'int', default: 60, min: 15, max: 300, unit: 's', description: 'Owner foreground heartbeat interval.', clientVisible: true }),
-  internal('presence.ping_after_min', { type: 'number', default: 3, min: 1, max: 30, unit: 'min', description: 'Silent FCM ping after this much owner silence.' }),
-  internal('presence.freeze_after_min', { type: 'number', default: 5, min: 1, max: 60, unit: 'min', description: 'Freeze calls and grace after this much owner silence.' }),
-  internal('presence.join_block_after_min', { type: 'number', default: 10, min: 1, max: 120, unit: 'min', description: 'Block remote joins after this much owner silence.' }),
   internal('presence.auto_miss_within_min', { type: 'number', default: 2, min: 0, max: 10, unit: 'min', description: 'Auto-miss needs owner presence within this window.' }),
   internal('notify.turn_ack_timeout_sec', { type: 'int', default: 60, min: 10, max: 600, unit: 's', description: 'Unacknowledged turn push → fallback channel.' }),
   internal('location.fix_max_age_sec', { type: 'int', default: 120, min: 10, max: 600, unit: 's', description: 'Maximum fix age at join / I am here.', clientVisible: true }),

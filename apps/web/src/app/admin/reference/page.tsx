@@ -1,9 +1,9 @@
 'use client';
 
-import { SALON_TYPES, feedbackTagUpsertRequestSchema, serviceTemplateUpsertRequestSchema } from '@qcut/shared';
+import { SALON_TYPES, feedbackTagUpsertRequestSchema, parseReelUrl, reelThumbUrl, serviceTemplateUpsertRequestSchema, type ReelView } from '@qcut/shared';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { Button, Card, Checkbox, Chip, ErrorBox, Field, Input, Modal, Notice, PageHeader, Select, Spinner, Table, Tabs, Textarea } from '@/components/ui';
+import { Button, Card, Checkbox, Chip, ConfirmDialog, ErrorBox, Field, Input, Modal, Notice, PageHeader, Select, Spinner, Table, Tabs, Textarea, Toggle } from '@/components/ui';
 import { api } from '@/lib/api';
 import { salonTypeLabel } from '@/lib/format';
 import { useAction, useApi } from '@/lib/hooks';
@@ -13,8 +13,9 @@ import type { FeedbackTagView, Items, NotificationTemplateView, ServiceTemplateV
 const ST_KEY = ['admin', 'service-templates'];
 const FT_KEY = ['admin', 'feedback-tags'];
 const NT_KEY = ['admin', 'notification-templates'];
+const RL_KEY = ['admin', 'reels'];
 
-/** ADM-07 reference data: service templates, feedback tags and the read-only notification templates. */
+/** ADM-07 reference data: service templates, feedback tags, QCut reels and the read-only notification templates. */
 export default function ReferencePage() {
   const [tab, setTab] = useState('services');
   return (
@@ -30,11 +31,13 @@ export default function ReferencePage() {
         tabs={[
           { id: 'services', label: 'Service templates' },
           { id: 'tags', label: 'Feedback tags' },
+          { id: 'reels', label: 'QCut reels' },
           { id: 'notifications', label: 'Notification templates' },
         ]}
       />
       {tab === 'services' && <ServiceTemplates />}
       {tab === 'tags' && <FeedbackTags />}
+      {tab === 'reels' && <QcutReels />}
       {tab === 'notifications' && <NotificationTemplates />}
       <Card className="mt-5" title="Salon types" icon="store" subtitle="Which salon types can register and take joins.">
         <p className="text-sm text-muted">
@@ -299,6 +302,133 @@ function FeedbackTagModal({ tag, onClose }: { tag: FeedbackTagView | null; onClo
         </Button>
         <Button loading={save.isPending} onClick={submit}>
           Save
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ QCut reels */
+
+const PROVIDER_LABEL: Record<ReelView['provider'], string> = { YOUTUBE: 'YouTube', INSTAGRAM: 'Instagram', FACEBOOK: 'Facebook' };
+
+function QcutReels() {
+  const q = useApi<Items<ReelView>>(RL_KEY, '/admin/reels');
+  const rows = useMemo(() => asList<ReelView>(q.data), [q.data]);
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<ReelView | null>(null);
+  const toggle = useAction((v: { id: string; active: boolean }) => api(`/admin/reels/${encodeURIComponent(v.id)}`, { method: 'PATCH', body: { active: v.active } }), {
+    invalidate: [RL_KEY],
+    success: 'Reel updated',
+  });
+  const remove = useAction((id: string) => api(`/admin/reels/${encodeURIComponent(id)}`, { method: 'DELETE' }), { invalidate: [RL_KEY], success: 'Reel removed' });
+  return (
+    <Card
+      title="QCut reels"
+      icon="star"
+      subtitle="Grooming videos every customer can watch on My Queue while they wait, after the salon's own reels. Public YouTube, Instagram or Facebook videos only; each plays in the provider's own player. The whole feature is switched by engagement.reels.enabled."
+      actions={
+        <Button size="sm" onClick={() => setAdding(true)}>
+          Add reel
+        </Button>
+      }
+    >
+      {q.isLoading ? (
+        <Spinner />
+      ) : q.error ? (
+        <ErrorBox error={q.error} onRetry={() => q.refetch()} />
+      ) : (
+        <Table
+          rows={rows}
+          rowKey={(r) => r.id}
+          empty="No QCut reels yet. Customers only see the salon's own reels."
+          cols={[
+            {
+              h: 'Video',
+              c: (r) => {
+                const thumb = reelThumbUrl(r);
+                return (
+                  <div className="flex items-center gap-3">
+                    {thumb ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={thumb} alt="" className="h-12 w-16 rounded-md object-cover" />
+                    ) : (
+                      <div className="flex h-12 w-16 items-center justify-center rounded-md bg-navy-900 text-xs font-semibold text-white">{PROVIDER_LABEL[r.provider]}</div>
+                    )}
+                    <div>
+                      <div className="font-semibold">{r.title ?? 'Untitled video'}</div>
+                      <a href={r.url} target="_blank" rel="noreferrer" className="text-xs text-teal-deep underline underline-offset-2">
+                        {r.url.replace(/^https:\/\/(www\.)?/, '')}
+                      </a>
+                    </div>
+                  </div>
+                );
+              },
+            },
+            { h: 'Provider', c: (r) => <Chip tone="info">{PROVIDER_LABEL[r.provider]}</Chip> },
+            { h: 'Shown', c: (r) => <Toggle checked={r.active} disabled={toggle.isPending} onChange={(active) => toggle.mutate({ id: r.id, active })} label={r.active ? 'Shown to customers' : 'Hidden'} /> },
+            {
+              h: '',
+              className: 'text-right',
+              c: (r) => (
+                <Button size="sm" tone="danger" onClick={() => setRemoving(r)}>
+                  Remove
+                </Button>
+              ),
+            },
+          ]}
+        />
+      )}
+      {adding && <ReelModal onClose={() => setAdding(false)} />}
+      <ConfirmDialog
+        open={!!removing}
+        onClose={() => setRemoving(null)}
+        title="Remove this reel?"
+        description="Customers stop seeing it straight away. The removal is recorded in the audit log."
+        confirmLabel="Remove"
+        tone="danger"
+        noteRequired={false}
+        onConfirm={async () => {
+          await remove.mutateAsync(removing!.id);
+          setRemoving(null);
+        }}
+      />
+    </Card>
+  );
+}
+
+function ReelModal({ onClose }: { onClose: () => void }) {
+  const [url, setUrl] = useState('');
+  const [title, setTitle] = useState('');
+  const parsed = url.trim() ? parseReelUrl(url) : null;
+  const save = useAction((body: unknown) => api('/admin/reels', { body }), { invalidate: [RL_KEY], success: 'Reel added', onSuccess: onClose, silentError: true });
+  return (
+    <Modal open onClose={onClose} title="Add QCut reel">
+      <div className="space-y-4">
+        <Field
+          label="Video link"
+          required
+          hint="A public YouTube Short or video, Instagram reel or Facebook reel/video."
+          error={url.trim() && !parsed ? 'Not a supported public video link.' : null}
+        >
+          <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://youtube.com/shorts/..." />
+        </Field>
+        {parsed && (
+          <Notice tone="ok">
+            {PROVIDER_LABEL[parsed.provider]} video {parsed.videoId}
+          </Notice>
+        )}
+        <Field label="Caption" hint="Optional, up to 80 characters. Shown on the reel card.">
+          <Input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} />
+        </Field>
+        {save.error && <ErrorBox error={save.error} />}
+      </div>
+      <div className="mt-6 flex justify-end gap-2">
+        <Button tone="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button loading={save.isPending} disabled={!parsed} onClick={() => save.mutate({ url: url.trim(), title: title.trim() || null })}>
+          Add reel
         </Button>
       </div>
     </Modal>

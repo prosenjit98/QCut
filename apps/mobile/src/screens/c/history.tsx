@@ -1,8 +1,10 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { istDate } from '@qcut/shared';
 import { FlatList, RefreshControl, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StateChip } from '@/components/common';
+import { CustomerStatsCard } from '@/components/CustomerStats';
+import { FadeIn } from '@/components/Motion';
 import { Banner, Button, Card, Empty, ErrorView, Loading, Row, T } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { clock, dateShort } from '@/lib/format';
@@ -16,6 +18,7 @@ import { C, TAB_BAR_SPACE } from '@/lib/theme';
 export default function History() {
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
+  const qc = useQueryClient();
   const misses = useApi<MissSummary>(['misses'], '/me/misses');
   const q = useInfiniteQuery<HistoryResponse, ApiError>({
     queryKey: ['history'],
@@ -28,6 +31,7 @@ export default function History() {
 
   const header = (
     <View>
+      <CustomerStatsCard />
       {m && (
         <Card>
           <T bold>{t('history.misses', { count: m.count30d })}</T>
@@ -49,7 +53,8 @@ export default function History() {
         data={items}
         keyExtractor={(i) => i.entryId}
         ListHeaderComponent={header}
-        renderItem={({ item }) => (
+        renderItem={({ item, index }) => (
+          <FadeIn delay={Math.min(index, 8) * 45}>
           <Card>
             <Row style={{ alignItems: 'flex-start' }}>
               <View style={{ flex: 1, gap: 4 }}>
@@ -67,11 +72,12 @@ export default function History() {
               ) : null}
             </Row>
           </Card>
+          </FadeIn>
         )}
         ListEmptyComponent={q.isLoading ? <Loading /> : q.error ? <ErrorView error={q.error} onRetry={() => q.refetch()} /> : <Empty icon="time-outline" title={t('history.empty')} />}
         ListFooterComponent={q.hasNextPage ? <Button title={t('history.loadMore')} tone="ghost" loading={q.isFetchingNextPage} onPress={() => q.fetchNextPage()} /> : undefined}
         contentContainerStyle={{ padding: 16, paddingBottom: TAB_BAR_SPACE + insets.bottom }}
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void Promise.all([q.refetch(), misses.refetch()])} colors={[C.tealDeep]} />}
+        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => void Promise.all([q.refetch(), misses.refetch(), qc.invalidateQueries({ queryKey: ['myStats'] })])} colors={[C.tealDeep]} />}
         initialNumToRender={10}
         removeClippedSubviews
       />

@@ -2,7 +2,7 @@
  * Config catalogue helpers for the admin editors (ADM-02, PRD §4.9, BR-24). Every key, type, bound, scope and
  * description comes from the shared catalogue (`CONFIG_CATALOGUE`); nothing here hardcodes config keys.
  */
-import { CONFIG_CATALOGUE, CONFIG_DEFINITIONS, isConfigKey, validateAdminConfigWrite, type ConfigDefinition, type ConfigKey, type ConfigScope } from '@qcut/shared';
+import { CONFIG_CATALOGUE, CONFIG_DEFINITIONS, isConfigKey, PRESENCE_STEP_KEYS, presenceStepsInOrder, validateAdminConfigWrite, type ConfigDefinition, type ConfigKey, type ConfigScope, type ConfigValues } from '@qcut/shared';
 import { salonTypeLabel } from './format';
 
 export const ALL_DEFS = CONFIG_CATALOGUE as readonly ConfigDefinition[];
@@ -23,7 +23,7 @@ const GROUP_LABELS: Record<string, string> = {
   otp: 'OTP',
   auth: 'Sessions',
   travel: 'Travel',
-  presence: 'Owner presence',
+  presence: 'Salon response buffer (owner presence)',
   location: 'Location',
   join: 'Joins',
   misses: 'Misses',
@@ -113,3 +113,26 @@ export const SOURCE_LABEL: Record<string, string> = {
 };
 
 export { optionLabel };
+
+// ---------------------------------------------------------------- salon response buffer (presence.* steps)
+
+const STEP_INDEX = new Map<string, number>(PRESENCE_STEP_KEYS.map((k, i) => [k, i]));
+
+/**
+ * The three steps must stay ping ≤ not responding ≤ joins blocked, and the API checks every single write. When
+ * several steps change together, send lowered steps first (ping → joins) and raised steps after (joins → ping):
+ * every intermediate state then stays in order, so no write is rejected half-way through a save.
+ */
+export function orderForSave<T extends { key: string }>(changes: T[], newValue: (c: T) => number, currentValue: (key: string) => number): T[] {
+  const rest = changes.filter((c) => !STEP_INDEX.has(c.key));
+  const steps = changes.filter((c) => STEP_INDEX.has(c.key));
+  const lowered = steps.filter((c) => newValue(c) < currentValue(c.key)).sort((a, b) => STEP_INDEX.get(a.key)! - STEP_INDEX.get(b.key)!);
+  const raised = steps.filter((c) => newValue(c) >= currentValue(c.key)).sort((a, b) => STEP_INDEX.get(b.key)! - STEP_INDEX.get(a.key)!);
+  return [...rest, ...lowered, ...raised];
+}
+
+/** Message when the steps would end up out of order (null when fine). */
+export function presenceOrderError(values: Pick<ConfigValues, (typeof PRESENCE_STEP_KEYS)[number]>): string | null {
+  if (presenceStepsInOrder(values)) return null;
+  return `Keep the salon response steps in order: ping (${values['presence.ping_after_min']} min) ≤ not responding (${values['presence.freeze_after_min']} min) ≤ joins blocked (${values['presence.join_block_after_min']} min).`;
+}

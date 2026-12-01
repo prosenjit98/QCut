@@ -53,7 +53,7 @@ export default function SalonPage() {
   const reasonText = s.join.reason ? errorText(lang, s.join.reason) : t('salon.joinUnavailable');
 
   return (
-    <Screen title={s.name} subtitle={s.areaName} back banner={<OfflineBanner />} onRefresh={() => q.refetch()} refreshing={q.isRefetching}>
+    <Screen title={s.name} subtitle={s.areaName ?? undefined} back banner={<OfflineBanner />} onRefresh={() => q.refetch()} refreshing={q.isRefetching}>
       {s.photos.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }} contentContainerStyle={{ gap: 8 }}>
           {s.photos.slice(0, 6).map((p) => (
@@ -63,11 +63,27 @@ export default function SalonPage() {
       )}
       <Row wrap gap={6} style={{ marginBottom: 10 }}>
         <TypeBadge type={s.type} />
-        <SalonStatusChip status={s.status} breakUntil={s.breakUntil} />
+        {s.infoOnly ? <Badge text={t('salon.infoOnly')} tone="muted" icon="information-circle-outline" /> : <SalonStatusChip status={s.status} breakUntil={s.breakUntil} />}
         {s.womenKidsOnly && <Badge text={t('salon.womenKidsOnly')} tone="info" icon="people-outline" />}
         {s.rating && s.rating.count >= 5 && <Badge text={t('salon.rating', { avg: s.rating.avg.toFixed(1), count: s.rating.count })} tone="muted" icon="star" />}
       </Row>
 
+      {s.infoOnly ? (
+        // Listed by QCut for information: not onboarded, so no queue and no online joins.
+        <Card style={{ backgroundColor: C.mint }}>
+          <Row style={{ alignItems: 'flex-start' }}>
+            <Icon name="information-circle" size={24} color={C.tealDeep} />
+            <View style={{ flex: 1, gap: 4 }}>
+              <T variant="h3">{t('salon.infoOnlyTitle')}</T>
+              <T>{t('salon.infoOnlyBody')}</T>
+            </View>
+          </Row>
+          <Row wrap style={{ marginTop: 12 }}>
+            {!!s.phone && <Button title={t('salon.call')} icon="call" onPress={() => Linking.openURL(`tel:${s.phone}`)} />}
+            <Button title={t('salon.directions')} icon="navigate-outline" tone="outline" onPress={() => openDirections(s.lat, s.lng, s.name)} />
+          </Row>
+        </Card>
+      ) : (
       <Card>
         <T variant="h3" style={{ marginBottom: 4 }}>
           {t('salon.today')}
@@ -94,24 +110,31 @@ export default function SalonPage() {
           {online === false && <T variant="small" style={{ marginTop: 6 }}>{t('join.offline')}</T>}
         </View>
       </Card>
+      )}
 
       <Card>
         <T>{s.address}</T>
         <T variant="small">{[s.pinCode, s.distanceM != null ? distance(s.distanceM, t) : null].filter(Boolean).join(' · ')}</T>
         {mapsKey && <MiniMap lat={s.lat} lng={s.lng} style={{ marginTop: 10 }} />}
-        <Row wrap style={{ marginTop: 10 }}>
-          <Button title={t('salon.directions')} icon="navigate-outline" tone="outline" small onPress={() => openDirections(s.lat, s.lng, s.name)} />
-          {!!s.phone && <Button title={t('salon.call')} icon="call-outline" tone="outline" small onPress={() => Linking.openURL(`tel:${s.phone}`)} />}
-        </Row>
+        {/* Info-only salons already show Call / Directions in the "Not on QCut yet" card above. */}
+        {!s.infoOnly && (
+          <Row wrap style={{ marginTop: 10 }}>
+            <Button title={t('salon.directions')} icon="navigate-outline" tone="outline" small onPress={() => openDirections(s.lat, s.lng, s.name)} />
+            {!!s.phone && <Button title={t('salon.call')} icon="call-outline" tone="outline" small onPress={() => Linking.openURL(`tel:${s.phone}`)} />}
+          </Row>
+        )}
       </Card>
 
-      <Section title={t('salon.hours')}>
-        <Card>
-          {WEEK_ORDER.map((d) => (
-            <KV key={d} k={weekdayShort(d)} v={dayHours(s.hours as HoursRange[], d) ?? t('salon.closedDay')} />
-          ))}
-        </Card>
-      </Section>
+      {/* Info-only listings usually have no hours on file: hide the table rather than show "Closed" every day. */}
+      {!(s.infoOnly && !s.hours.length) && (
+        <Section title={t('salon.hours')}>
+          <Card>
+            {WEEK_ORDER.map((d) => (
+              <KV key={d} k={weekdayShort(d)} v={dayHours(s.hours as HoursRange[], d) ?? t('salon.closedDay')} />
+            ))}
+          </Card>
+        </Section>
+      )}
 
       {s.services.length > 0 && (
         <Section title={t('salon.services')}>

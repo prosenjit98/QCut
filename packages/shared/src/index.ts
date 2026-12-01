@@ -8,6 +8,7 @@ export * from './geo';
 export * from './eta';
 export * from './misses';
 export * from './ratings';
+export * from './reels';
 export * from './auth';
 export * from './errors';
 export * from './i18n';

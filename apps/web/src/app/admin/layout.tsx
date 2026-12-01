@@ -8,6 +8,7 @@ const NAV: NavItem[] = [
   { href: '/admin', label: 'Dashboard', icon: 'dashboard', group: 'Overview' },
   { href: '/admin/salons', label: 'Salons', icon: 'store', group: 'Salons' },
   { href: '/admin/verification', label: 'Verification queue', icon: 'shield', group: 'Salons' },
+  { href: '/admin/info-salons', label: 'Info-only salons', icon: 'map', group: 'Salons' },
   { href: '/admin/users', label: 'Customers & accounts', icon: 'users', group: 'People' },
   { href: '/admin/feedback', label: 'Feedback moderation', icon: 'star', group: 'People' },
   { href: '/admin/staff', label: 'Field agents & staff', icon: 'user', group: 'People' },

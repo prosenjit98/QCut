@@ -11,6 +11,7 @@ import { useIdleTimeout, useRequireRole } from '@/lib/hooks';
 const NAV: NavItem[] = [
   { href: '/agent', label: 'My drafts', icon: 'clipboard', group: 'Field onboarding' },
   { href: '/agent/new', label: 'New draft salon', icon: 'plus', group: 'Field onboarding' },
+  { href: '/agent/info-salons', label: 'Info-only salons', icon: 'map', group: 'Field onboarding' },
 ];
 
 export default function AgentLayout({ children }: { children: React.ReactNode }) {

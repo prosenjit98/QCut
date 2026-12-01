@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { ButtonLink, Card, Chip, Empty, ErrorBox, Icon, PageHeader, Spinner, StatusChip } from '@/components/ui';
-import { useAgentAreas } from '@/components/agent-areas';
 import { dt, salonTypeLabel } from '@/lib/format';
 import { useApi } from '@/lib/hooks';
 import type { DraftList } from '@/lib/types';
@@ -10,8 +9,6 @@ import type { DraftList } from '@/lib/types';
 /** ADM-04: the agent's own draft salons only (GET /agent/drafts). */
 export default function AgentDraftsPage() {
   const q = useApi<DraftList>(['agent', 'drafts'], '/agent/drafts');
-  const areas = useAgentAreas();
-  const areaName = (id: string) => areas.data?.areas.find((a) => a.id === id)?.name ?? '—';
 
   return (
     <>
@@ -59,7 +56,7 @@ export default function AgentDraftsPage() {
                       </div>
                       <StatusChip status={d.status} />
                     </div>
-                    <div className="mt-3 text-sm text-navy-900">{areaName(d.areaId)} · {d.pinCode}</div>
+                    <div className="mt-3 text-sm text-navy-900">{d.address}</div>
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       {pinned ? (
                         <Chip tone="ok" icon="pin">

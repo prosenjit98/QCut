@@ -21,6 +21,9 @@ import { MeController } from './modules/me/me.controller';
 import { PushService, SmsService, WhatsAppService } from './modules/notifications/adapters';
 import { NotificationsService } from './modules/notifications/notifications.service';
 import { OwnerController } from './modules/owner/owner.controller';
+import { AnalyticsController } from './modules/analytics/analytics.controller';
+import { AdminReelsController, OwnerReelsController, ReelsController } from './modules/reels/reels.controller';
+import { AdminInfoSalonsController, AgentInfoSalonsController, InfoSalonsService } from './modules/info-salons/info-salons.controller';
 import { ConsoleController } from './modules/queue/console.controller';
 import { CustomerQueueController } from './modules/queue/customer.controller';
 import { OwnerPresenceInterceptor } from './modules/queue/presence.interceptor';
@@ -44,6 +47,12 @@ import { StorageService } from './modules/storage/storage.service';
     CustomerQueueController,
     ConsoleController,
     OwnerController,
+    AnalyticsController,
+    ReelsController,
+    OwnerReelsController,
+    AdminReelsController,
+    AdminInfoSalonsController,
+    AgentInfoSalonsController,
     FeedbackController,
     AdminController,
     AdminRefController,
@@ -53,6 +62,7 @@ import { StorageService } from './modules/storage/storage.service';
     PrismaService,
     AppConfigService,
     AuditService,
+    InfoSalonsService,
     SealedService,
     StorageService,
     SmsService,

@@ -9,8 +9,10 @@ import {
   ConfigWriteError,
   EXPOSED_CONFIG_KEYS,
   OWNER_EDITABLE_KEYS,
+  PRESENCE_STEP_KEYS,
   clientConfig,
   nextBusinessDayStart,
+  presenceStepsInOrder,
   resolveConfig,
   validateAdminConfigWrite,
   validateOwnerConfigWrite,
@@ -155,12 +157,37 @@ export class ConfigWriteService {
     return this.ownerItems(salonId);
   }
 
+  /**
+   * Salon response buffer: ping ≤ not responding ≤ joins blocked must still hold after a write or reset, for the
+   * values in force at that scope (GLOBAL: the global values; SALON: that salon's effective values).
+   */
+  private async assertPresenceOrder(scope: Scope, sid: string, key: ConfigKey, value: unknown | undefined) {
+    if (!(PRESENCE_STEP_KEYS as readonly string[]).includes(key)) return;
+    const maps = await this.cfg.maps(scope === 'SALON' ? sid : null);
+    const target = scope === 'SALON' ? { ...maps.salonAdmin } : { ...maps.globalValues };
+    if (value === undefined) delete target[key];
+    else target[key] = value as never;
+    const r =
+      scope === 'SALON'
+        ? resolveConfig(maps.globalValues, maps.globalLocks, target, maps.salonOwner, { now: Date.now() })
+        : resolveConfig(target, maps.globalLocks, {}, {}, { now: Date.now() });
+    if (!presenceStepsInOrder(r.values)) {
+      throw fail('CONFIG_ORDER_INVALID', {
+        key,
+        ping: r.values['presence.ping_after_min'],
+        notResponding: r.values['presence.freeze_after_min'],
+        joinsBlocked: r.values['presence.join_block_after_min'],
+      });
+    }
+  }
+
   async adminWrite(scope: Scope, scopeId: string | null, key: string, raw: unknown, locked: boolean, note: string, adminId: string) {
     const v = validateAdminConfigWrite(key, scope, raw);
     if (!v.ok) throw fail(WRITE_ERRORS[v.code], { key });
     const k = key as ConfigKey;
     const sid = scope === 'SALON' ? scopeId! : '';
     if (scope === 'SALON' && !(await this.prisma.salon.findUnique({ where: { id: sid }, select: { id: true } }))) throw fail('SALON_NOT_FOUND');
+    await this.assertPresenceOrder(scope, sid, k, v.value);
     const now = Date.now();
     const def = CONFIG_DEFINITIONS[k];
     const where = { key_scope_scopeId_source: { key: k, scope, scopeId: sid, source: 'ADMIN' as const } };
@@ -207,6 +234,7 @@ export class ConfigWriteService {
     const sid = scope === 'SALON' ? scopeId! : '';
     const where = { key_scope_scopeId_source: { key: k, scope, scopeId: sid, source: 'ADMIN' as const } };
     const old = await this.prisma.configValue.findUnique({ where });
+    if (old) await this.assertPresenceOrder(scope, sid, k, undefined);
     if (old) {
       await this.prisma.$transaction(async (tx) => {
         await tx.configValue.delete({ where });

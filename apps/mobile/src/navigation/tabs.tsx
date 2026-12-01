@@ -7,13 +7,14 @@ import { useBoardModeFlag } from '@/lib/board';
 import { useMyEntryLive } from '@/lib/customer';
 import { useClientConfig } from '@/lib/hooks';
 import { useI18n } from '@/lib/i18n';
-import { useOwnerHeartbeat } from '@/lib/owner';
+import { useOwnerHeartbeat, useResumeOnboarding } from '@/lib/owner';
 import { C, fontFor, SHADOW } from '@/lib/theme';
 import CustomerAccount from '@/screens/common/account';
 import Explore from '@/screens/c/explore';
 import History from '@/screens/c/history';
 import MyQueue from '@/screens/c/queue';
 import OwnerFeedback from '@/screens/o/feedback';
+import Insights from '@/screens/o/insights';
 import More from '@/screens/o/more';
 import QueueTab from '@/screens/o/queue';
 import SalonTab from '@/screens/o/salon';
@@ -65,7 +66,8 @@ export function CustomerTabs() {
 }
 
 /**
- * Owner tabs: Queue · Salon · Feedback · More (PRD §4.4). Salon, Feedback and More are PIN-protected (SAL-04).
+ * Owner tabs: Queue · Insights · Salon · Feedback · More (PRD §4.4). Salon, Feedback and More are PIN-protected (SAL-04);
+ * Insights is not (read-only totals).
  * Mounts the foreground presence heartbeat (BR-16), which never depends on the socket.
  */
 export function OwnerTabs() {
@@ -74,9 +76,12 @@ export function OwnerTabs() {
   const cfg = useClientConfig();
   const boardMode = useBoardModeFlag();
   useOwnerHeartbeat(true, cfg['presence.heartbeat_sec'], boardMode);
+  // Unfinished salon setup: reopen on the step the owner left (not the Queue tab).
+  useResumeOnboarding();
   return (
     <OTab.Navigator screenOptions={opts}>
       <OTab.Screen name="queue" component={QueueTab} options={tab('people-outline', t('tab.ownerQueue'))} />
+      <OTab.Screen name="insights" component={Insights} options={tab('bar-chart-outline', t('tab.insights'))} />
       <OTab.Screen name="salon" component={SalonTab} options={tab('storefront-outline', t('tab.salon'))} />
       <OTab.Screen name="feedback" component={OwnerFeedback} options={tab('star-outline', t('tab.feedback'))} />
       <OTab.Screen name="more" component={More} options={tab('ellipsis-horizontal-circle-outline', t('tab.more'))} />

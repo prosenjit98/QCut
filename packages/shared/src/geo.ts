@@ -146,3 +146,33 @@ export function isLikelyDuplicateSalon(
 ): boolean {
   return haversineM(a, b) < cfg['location.duplicate_radius_m'] && nameSimilarity(a.name, b.name) >= 0.6;
 }
+
+/** Rough box around India (mainland and islands) for sanity-checking typed coordinates. */
+export const INDIA_BOUNDS = { minLat: 6, maxLat: 37.6, minLng: 68, maxLng: 97.5 } as const;
+export const inIndia = (p: LatLng) => p.lat >= INDIA_BOUNDS.minLat && p.lat <= INDIA_BOUNDS.maxLat && p.lng >= INDIA_BOUNDS.minLng && p.lng <= INDIA_BOUNDS.maxLng;
+
+/**
+ * Coordinates from what an admin or agent pastes: "22.5176, 88.3639", or a Google Maps link with the point in it
+ * (".../@22.5176,88.3639,17z", "?q=22.5176,88.3639", "?ll=…", "!3d22.5176!4d88.3639"). No geocoding: an address
+ * or a short maps.app.goo.gl link (which needs a network lookup) gives null. Rounded to 6 decimals (~0.1 m).
+ */
+export function parseLatLng(text: string): LatLng | null {
+  const t = text.trim();
+  if (!t) return null;
+  const num = '(-?\\d{1,3}(?:\\.\\d+)?)';
+  const patterns = [
+    new RegExp(`!3d${num}!4d${num}`),
+    new RegExp(`@${num},\\s*${num}`),
+    new RegExp(`[?&](?:q|query|ll|destination|center)=${num}(?:,|%2C)\\s*${num}`, 'i'),
+    new RegExp(`^${num}\\s*[,\\s]\\s*${num}$`),
+  ];
+  for (const re of patterns) {
+    const m = re.exec(t);
+    if (!m) continue;
+    const lat = Number(m[1]);
+    const lng = Number(m[2]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+    return { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 };
+  }
+  return null;
+}

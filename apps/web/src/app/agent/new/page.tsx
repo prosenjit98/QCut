@@ -3,7 +3,7 @@
 import { draftSalonCreateRequestSchema, normalizeIndianPhone, type SalonType } from '@qcut/shared';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { AreaSelect, SalonTypeSelect, issuesByField, useAgentAreas } from '@/components/agent-areas';
+import { SalonTypeSelect, issuesByField } from '@/components/agent-areas';
 import { Button, Card, ErrorBox, Field, Input, Notice, PageHeader, Textarea } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import type { DraftSalonView } from '@/lib/types';
@@ -11,8 +11,7 @@ import type { DraftSalonView } from '@/lib/types';
 /** ADM-04: create a draft salon for an owner's phone (POST /agent/drafts). */
 export default function NewDraftPage() {
   const router = useRouter();
-  const areas = useAgentAreas();
-  const [f, setF] = useState({ ownerPhone: '', name: '', type: 'MALE' as SalonType, address: '', areaId: '', pinCode: '', chairsTotal: '2' });
+  const [f, setF] = useState({ ownerPhone: '', name: '', type: 'MALE' as SalonType, address: '', chairsTotal: '2' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -67,25 +66,7 @@ export default function NewDraftPage() {
                 <Textarea rows={3} maxLength={300} value={f.address} onChange={(e) => set('address', e.target.value)} />
               </Field>
             </div>
-            <Field label="Area" required error={errors.areaId}>
-              <AreaSelect
-                data={areas.data}
-                value={f.areaId}
-                onChange={(id) => {
-                  const a = areas.data?.areas.find((x) => x.id === id);
-                  setF((x) => ({ ...x, areaId: id, pinCode: a ? a.pinCode : x.pinCode }));
-                }}
-              />
-            </Field>
-            <Field label="PIN code" required error={errors.pinCode} hint="Filled from the area; change it if the shop's PIN differs.">
-              <Input inputMode="numeric" maxLength={6} value={f.pinCode} onChange={(e) => set('pinCode', e.target.value.replace(/\D/g, ''))} />
-            </Field>
           </div>
-          {areas.error ? (
-            <div className="mt-4">
-              <ErrorBox error={areas.error} onRetry={() => areas.refetch()} />
-            </div>
-          ) : null}
         </Card>
         {error ? (
           error instanceof ApiError && error.code === 'SALON_TYPE_DISABLED' ? (

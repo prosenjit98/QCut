@@ -209,7 +209,7 @@ async function main() {
   expectErr(await api('GET', '/owner/salon', undefined, owner.token), 404, 'SALON_NOT_FOUND', 'no salon yet');
   const salonName = `Smoke Cuts ${randomUUID().slice(0, 4)}`;
   let salon = must(
-    await api('POST', '/owner/salon', { name: salonName, type: 'MALE', address: '1 Smoke Lane, Gariahat, Kolkata', areaId: gariahat.id, pinCode: gariahat.pinCode, chairsTotal: 2, ownerPin: '2468' }, owner.token),
+    await api('POST', '/owner/salon', { name: salonName, type: 'MALE', address: '1 Smoke Lane, Gariahat, Kolkata', chairsTotal: 2, ownerPin: '2468' }, owner.token),
     'register salon',
   );
   check('salon code QC-XXXXX, DRAFT, unlisted', /^QC-[A-Z0-9]{5}$/.test(salon.code) && salon.status === 'DRAFT' && !salon.listed, salon);
@@ -235,6 +235,15 @@ async function main() {
   fd.append('isShopFront', 'true');
   salon = must(await api('POST', '/owner/salon/photos', fd, owner.token), 'shop-front photo upload');
   check('photo has a URL', salon.photos[0]?.isShopFront && salon.photos[0].url.includes('/files/public/'), salon.photos);
+  check('salon has no area / PIN code (open across India)', salon.areaId === null && salon.pinCode === null, salon);
+  const fdR = new FormData();
+  fdR.append('file', new Blob([PNG], { type: 'image/png' }), 'shop-front-2.png');
+  expectErr(await api('POST', '/owner/salon/photos', fdR, owner.token), 403, 'PIN_REQUIRED', 'replacing the one photo needs the PIN');
+  const fdR2 = new FormData();
+  fdR2.append('file', new Blob([PNG], { type: 'image/png' }), 'shop-front-2.png');
+  const before = salon.photos[0].id;
+  salon = must(await api('POST', '/owner/salon/photos', fdR2, owner.token, { 'x-owner-pin-token': pin }), 'replace the shop-front photo');
+  check('still exactly one photo, the new shop front', salon.photos.length === 1 && salon.photos[0].isShopFront && salon.photos[0].id !== before, salon.photos);
   salon = must(await api('POST', '/owner/salon/submit', undefined, owner.token), 'submit for verification');
   check('status SUBMITTED', salon.status === 'SUBMITTED');
   let found = must(await api('GET', `/discovery/salons?lat=${salonPt.lat}&lng=${salonPt.lng}&maxKm=3`), 'discovery before verification');
@@ -259,7 +268,7 @@ async function main() {
   const owner2Phone = phone();
   const salon2Pt = north(gariahat.centroid, -800, 600);
   let draft = must(
-    await api('POST', '/agent/drafts', { ownerPhone: owner2Phone, name: `Smoke Parlour ${randomUUID().slice(0, 4)}`, type: 'UNISEX', address: '9 Draft Road, Gariahat, Kolkata', areaId: gariahat.id, pinCode: gariahat.pinCode, chairsTotal: 1 }, agent),
+    await api('POST', '/agent/drafts', { ownerPhone: owner2Phone, name: `Smoke Parlour ${randomUUID().slice(0, 4)}`, type: 'UNISEX', address: '9 Draft Road, Gariahat, Kolkata', chairsTotal: 1 }, agent),
     'agent creates a draft for an owner phone',
   );
   check('draft shows a masked owner phone only', draft.ownerPhoneMasked.endsWith(owner2Phone.slice(-2)) && !JSON.stringify(draft).includes(owner2Phone), draft.ownerPhoneMasked);
@@ -342,7 +351,94 @@ async function main() {
   const nf = must(await api('GET', `/discovery/salons?lat=${salonPt.lat}&lng=${salonPt.lng}&maxKm=3&openNow=false`), 'openNow=false');
   check('openNow=false does not filter (was coerced to true)', nf.items.length >= found.items.length, [nf.items.length, found.items.length]);
   const far = must(await api('GET', '/discovery/salons?lat=22.5852&lng=88.3274&maxKm=1'), 'discovery in Howrah');
-  check('Howrah is out of area (zone not live)', far.outOfArea === true, far);
+  check('Howrah is not out of area any more (open across India)', far.outOfArea === false, far);
+  const nat = must(await api('GET', `/discovery/salons?q=${encodeURIComponent(salonName)}`), 'discovery without location (all India)');
+  check('location-off search finds the salon, no distance', nat.items.some((x) => x.id === salon.id && x.distanceM === null), nat.items.map((x) => x.name));
+  const ins = must(await api('GET', '/owner/analytics?days=7', undefined, owner.token), 'owner Insights without a PIN token');
+  check('insights: 7 daily rows, 24 hours, 7 weekdays', ins.daily.length === 7 && ins.hours.length === 24 && ins.weekdays.length === 7, ins);
+  expectErr(await api('GET', '/owner/analytics?days=5', undefined, owner.token), 400, 'VALIDATION_FAILED', 'insights range must be 7/30/90');
+  const myStats = must(await api('GET', '/me/stats', undefined, c1.token), 'customer stats');
+  check('customer stats shape', typeof myStats.visits === 'number' && typeof myStats.memberSince === 'number', myStats);
+
+  // Reels while you wait: the salon's own links (PIN), QCut picks (admin), customers get salon first then QCut.
+  const ytId = randomUUID().replace(/-/g, '').slice(0, 11);
+  const qcId = randomUUID().replace(/-/g, '').slice(0, 11);
+  expectErr(await api('POST', '/owner/salon/reels', { url: `https://youtube.com/shorts/${ytId}` }, owner.token), 403, 'PIN_REQUIRED', 'adding a reel needs the PIN');
+  expectErr(await api('POST', '/owner/salon/reels', { url: 'https://www.instagram.com/classiccuts/' }, owner.token, { 'x-owner-pin-token': pin }), 400, 'VALIDATION_FAILED', 'a profile link is not a reel');
+  let ownReels = must(await api('POST', '/owner/salon/reels', { url: `https://youtu.be/${ytId}`, title: 'Fade cut' }, owner.token, { 'x-owner-pin-token': pin }), 'owner adds a YouTube reel');
+  check('reel stored canonical, provider YOUTUBE', ownReels.items.length === 1 && ownReels.items[0].provider === 'YOUTUBE' && ownReels.items[0].url === `https://www.youtube.com/shorts/${ytId}` && ownReels.items[0].source === 'SALON', ownReels);
+  expectErr(await api('POST', '/owner/salon/reels', { url: `https://www.youtube.com/watch?v=${ytId}` }, owner.token, { 'x-owner-pin-token': pin }), 400, 'VALIDATION_FAILED', 'same video twice');
+  ownReels = must(await api('POST', '/owner/salon/reels', { url: 'https://www.instagram.com/reel/C1a2B3c4D5e/?igsh=x' }, owner.token, { 'x-owner-pin-token': pin }), 'owner adds an Instagram reel');
+  const qc = must(await api('POST', '/admin/reels', { url: `https://www.youtube.com/shorts/${qcId}`, title: 'Beard care' }, admin), 'admin adds a QCut reel');
+  expectErr(await api('POST', '/admin/reels', { url: `https://youtu.be/${qcId}` }, admin), 400, 'VALIDATION_FAILED', 'QCut reel duplicate');
+  let reelsPub = must(await api('GET', `/salons/${salon.id}/reels`), 'customer reels for the salon');
+  const order = reelsPub.items.map((r) => r.source + ':' + r.videoId);
+  check('salon reels first, then QCut picks', order[0] === `SALON:${ytId}` && order[1] === 'SALON:C1a2B3c4D5e' && order.includes(`QCUT:${qcId}`), order);
+  must(await api('PATCH', `/admin/reels/${qc.id}`, { active: false }, admin), 'admin hides the QCut reel');
+  reelsPub = must(await api('GET', `/salons/${salon.id}/reels`), 'customer reels after hiding');
+  check('hidden QCut reel not shown', !reelsPub.items.some((r) => r.videoId === qcId), reelsPub.items.map((r) => r.videoId));
+  must(await api('DELETE', `/admin/reels/${qc.id}`, undefined, admin), 'admin removes the QCut reel');
+  expectErr(await api('DELETE', `/owner/salon/reels/${ownReels.items[0].id}`, undefined, owner.token), 403, 'PIN_REQUIRED', 'removing a reel needs the PIN');
+  ownReels = must(await api('DELETE', `/owner/salon/reels/${ownReels.items[0].id}`, undefined, owner.token, { 'x-owner-pin-token': pin }), 'owner removes a reel');
+  check('one reel left', ownReels.items.length === 1 && ownReels.items[0].provider === 'INSTAGRAM', ownReels);
+
+  // Salon response buffer (presence.*): admin-exposed, global or per salon, steps kept in order.
+  const cat = must(await api('GET', '/admin/config/catalogue', undefined, admin), 'config catalogue');
+  const steps = ['presence.ping_after_min', 'presence.freeze_after_min', 'presence.join_block_after_min'].map((k) => cat.items.find((d) => d.key === k));
+  check('response buffer steps are admin-exposed, global + per salon', steps.every((d) => d && d.exposed && d.scopes.includes('GLOBAL') && d.scopes.includes('SALON')), steps);
+  const bufNote = { note: 'smoke: salon response buffer' };
+  const sp = (k) => `/admin/config/salons/${salon.id}/${k}`;
+  must(await api('PUT', sp('presence.freeze_after_min'), { value: 8, ...bufNote }, admin), 'per-salon not-responding after 8 min');
+  const eff = must(await api('GET', `/admin/config/salons/${salon.id}`, undefined, admin), 'salon effective config');
+  const fz = eff.items.find((i) => i.key === 'presence.freeze_after_min');
+  check('salon override in force (8, from the salon)', fz?.value === 8 && fz?.salonAdminValue === 8, fz);
+  expectErr(await api('PUT', sp('presence.freeze_after_min'), { value: 15, ...bufNote }, admin), 400, 'CONFIG_ORDER_INVALID', 'not responding after joins blocked is refused');
+  must(await api('PUT', sp('presence.join_block_after_min'), { value: 20, ...bufNote }, admin), 'joins blocked after 20 min');
+  must(await api('PUT', sp('presence.freeze_after_min'), { value: 15, ...bufNote }, admin), 'then not responding after 15 min');
+  expectErr(await api('DELETE', sp('presence.join_block_after_min'), bufNote, admin), 400, 'CONFIG_ORDER_INVALID', 'resetting joins blocked (10) below not responding (15) is refused');
+  must(await api('DELETE', sp('presence.freeze_after_min'), bufNote, admin), 'reset salon not responding');
+  must(await api('DELETE', sp('presence.join_block_after_min'), bufNote, admin), 'reset salon joins blocked');
+  expectErr(await api('PUT', '/admin/config/global/presence.ping_after_min', { value: 6, ...bufNote }, admin), 400, 'CONFIG_ORDER_INVALID', 'global ping after not responding is refused');
+
+  // Info-only salons: listed by an admin or agent for information; customers see them but cannot join.
+  const tag = randomUUID().slice(0, 4);
+  const infoPt = north(salonPt, 2_000, 1_500);
+  const info = must(await api('POST', '/admin/info-salons', { name: `Info Corner ${tag}`, type: 'MALE', address: '7 Info Lane, Kolkata', lat: infoPt.lat, lng: infoPt.lng, phone: '98300 11223' }, admin), 'admin lists an info-only salon');
+  check('info-only listing is VERIFIED, pinned, phone normalised', info.status === 'VERIFIED' && info.phone === '+919830011223' && Math.abs(info.lat - infoPt.lat) < 1e-5, info);
+  const infoDetail = must(await api('GET', `/salons/${info.id}`, undefined, c1.token), 'customer opens the info-only salon');
+  check('salon page: infoOnly, phone shown, join not available (SALON_NOT_ONBOARDED)', infoDetail.infoOnly === true && infoDetail.phone === '+919830011223' && infoDetail.join.available === false && infoDetail.join.reason === 'SALON_NOT_ONBOARDED', infoDetail);
+  expectErr(await api('POST', `/salons/${info.id}/queue/join`, { fix: fix(north(infoPt, 100)), notificationsOk: true }, c1.token, idem()), 422, 'SALON_NOT_ONBOARDED', 'joining an info-only salon is refused');
+  const infoFound = must(await api('GET', `/discovery/salons?q=${encodeURIComponent(`Info Corner ${tag}`)}`), 'discovery finds the info-only salon');
+  check('Explore card is marked infoOnly', infoFound.items.some((x) => x.id === info.id && x.infoOnly === true), infoFound.items);
+  // A close match is never blocked (salons can stand side by side): listed, flagged, admin decides.
+  const twin = must(await api('POST', '/admin/info-salons', { name: `Info Corner ${tag}`, type: 'MALE', address: '7A Info Lane, Kolkata', lat: infoPt.lat + 0.0002, lng: infoPt.lng }, admin), 'same name ~20 m away is still listed');
+  check('…flagged as a possible duplicate of the first', twin.possibleDuplicate?.id === info.id && twin.possibleDuplicate.distanceM < 40, twin);
+  const imp = must(
+    await api('POST', '/agent/info-salons/import', {
+      rows: [
+        { name: `Agent Trim ${tag}`, type: 'UNISEX', address: '9 Agent Road, Kolkata', lat: infoPt.lat + 0.01, lng: infoPt.lng },
+        { name: `Abroad ${tag}`, type: 'MALE', address: '1 Baker Street, London', lat: 51.52, lng: -0.15 },
+        { name: `Info Corner ${tag}`, type: 'MALE', address: '7 Info Lane, Kolkata', lat: infoPt.lat, lng: infoPt.lng },
+      ],
+    }, agent),
+    'agent uploads 3 rows',
+  );
+  check('import: 2 listed (1 flagged as a possible duplicate), outside-India row skipped', imp.created === 2 && imp.skipped === 1 && imp.flagged === 1 && imp.results[2].ok && imp.results[2].warning?.includes('possible duplicate'), imp);
+  const myInfo = must(await api('GET', '/agent/info-salons', undefined, agent), 'agent lists own info-only salons');
+  check('agent sees own listing only', myInfo.items.some((x) => x.name === `Agent Trim ${tag}`) && !myInfo.items.some((x) => x.id === info.id), myInfo.items.map((x) => x.name));
+  expectErr(await api('DELETE', `/agent/info-salons/${info.id}`, undefined, agent), 404, 'NOT_FOUND', "agent cannot remove an admin's listing");
+  const allInfo = must(await api('GET', `/admin/info-salons?q=${tag}`, undefined, admin), 'admin lists all info-only salons');
+  check('admin sees all 4 listings, 2 flagged', allInfo.items.length === 4 && allInfo.items.filter((x) => x.possibleDuplicate).length === 2, allInfo.items.map((x) => [x.name, !!x.possibleDuplicate]));
+  expectErr(await api('POST', `/agent/info-salons/${twin.id}/keep-both`, {}, agent), 404, 'NOT_FOUND', 'agents cannot decide on duplicates');
+  must(await api('POST', `/admin/info-salons/${twin.id}/keep-both`, {}, admin), 'admin keeps both salons');
+  const afterKeep = must(await api('GET', `/admin/info-salons?q=${tag}`, undefined, admin), 'admin list after keep both');
+  check('kept listing is no longer flagged', afterKeep.items.find((x) => x.id === twin.id)?.possibleDuplicate === null, afterKeep.items.find((x) => x.id === twin.id));
+  must(await api('DELETE', `/admin/info-salons/${info.id}`, undefined, admin), 'admin removes the info-only salon');
+  const gone = must(await api('GET', `/discovery/salons?q=${encodeURIComponent(`Info Corner ${tag}`)}`), 'discovery after removal');
+  check('removed listing is gone from Explore', !gone.items.some((x) => x.id === info.id), gone.items);
+  const agentRow = myInfo.items.find((x) => x.name === `Agent Trim ${tag}`);
+  must(await api('DELETE', `/agent/info-salons/${agentRow.id}`, undefined, agent), 'agent removes own listing');
+  for (const x of afterKeep.items.filter((y) => y.id !== info.id && y.id !== agentRow.id)) must(await api('DELETE', `/admin/info-salons/${x.id}`, undefined, admin), `clean up ${x.name}`);
   const detail = must(await api('GET', `/salons/${salon.id}`, undefined, c1.token), 'salon detail');
   check('detail says Join is available', detail.join.available === true && detail.services.length === 3, detail.join);
   const t0 = Date.now();
@@ -427,7 +523,7 @@ async function main() {
 
   console.log('\nChair rule: no reservations; whichever chair is free takes the next person (PRD v0.5, BR-04, BR-07, BR-12)');
   const owner3 = await signUp('OWNER', 'Smoke Owner Three');
-  must(await api('POST', '/owner/salon', { name: `Smoke Chairs ${randomUUID().slice(0, 4)}`, type: 'MALE', address: '3 Chair Lane, Gariahat, Kolkata', areaId: gariahat.id, pinCode: gariahat.pinCode, chairsTotal: 3, ownerPin: '1357' }, owner3.token), 'owner 3 registers a 3-chair salon');
+  must(await api('POST', '/owner/salon', { name: `Smoke Chairs ${randomUUID().slice(0, 4)}`, type: 'MALE', address: '3 Chair Lane, Gariahat, Kolkata', chairsTotal: 3, ownerPin: '1357' }, owner3.token), 'owner 3 registers a 3-chair salon');
   const pin3 = must(await api('POST', '/owner/pin/verify', { pin: '1357' }, owner3.token), 'owner 3 PIN').pinToken;
   let q = must(await api('POST', '/owner/queue/open', { activeChairs: 3 }, owner3.token, idem()), 'owner 3 opens 3 chairs').board;
   const add = async (name) => (q = must(await api('POST', '/owner/queue/walk-ins', { name }, owner3.token, idem()), `walk-in ${name}`)).created.entryId;
@@ -569,8 +665,9 @@ async function main() {
   expectErr(await api('POST', '/owner/presence/ping-ack', { deviceId: owner.device.deviceId, pingId: 'no-such-ping' }, owner.token), 404, 'NOT_FOUND', 'ping-ack with an unknown ping');
   const hb = must(await api('POST', '/owner/presence/heartbeat', { deviceId: owner.device.deviceId, foreground: true, boardMode: true }, owner.token), 'owner comes back (heartbeat)');
   check('heartbeat unfreezes', hb.frozen === false && hb.queueDayId === opened.board.queueDayId, hb);
-  must(await api('DELETE', '/admin/config/global/presence.ping_after_min', { note: 'smoke done' }, admin), 'restore presence.ping_after_min');
+  // Restore freeze first: ping (1) must never end up after not responding (steps stay in order).
   must(await api('DELETE', '/admin/config/global/presence.freeze_after_min', { note: 'smoke done' }, admin), 'restore presence.freeze_after_min');
+  must(await api('DELETE', '/admin/config/global/presence.ping_after_min', { note: 'smoke done' }, admin), 'restore presence.ping_after_min');
 
   // Device limit runs here: more than 30 s after the sign-up OTP (resend gap).
   // Device limit: a customer has 1 device (AUTH-02).

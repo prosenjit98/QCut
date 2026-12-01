@@ -93,7 +93,7 @@ export class AdminController {
       this.prisma.salon.findMany({ where, include: { area: { include: { zone: true } } }, orderBy: [{ submittedAt: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }], skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
     ]);
     return {
-      items: rows.map((s) => ({ id: s.id, code: s.code, name: s.name, type: s.type, status: s.status, areaName: s.area.name, zoneName: s.area.zone.name, createdAt: s.createdAt.getTime(), submittedAt: s.submittedAt ? s.submittedAt.getTime() : null })),
+      items: rows.map((s) => ({ id: s.id, code: s.code, name: s.name, type: s.type, status: s.status, areaName: s.area?.name ?? null, zoneName: s.area?.zone.name ?? null, createdAt: s.createdAt.getTime(), submittedAt: s.submittedAt ? s.submittedAt.getTime() : null, infoOnly: s.infoOnly })),
       total,
       page: q.page,
       pageSize: q.pageSize,
@@ -233,7 +233,8 @@ export class AdminController {
     if (owner.role !== 'OWNER') throw fail('VALIDATION_FAILED', { path: 'newOwnerPhone', issue: 'Not an owner account' });
     if (owner.salon) throw fail('SALON_EXISTS');
     await this.prisma.$transaction(async (tx) => {
-      await tx.salon.update({ where: { id }, data: { ownerUserId: owner.id } });
+      // Transferring an info-only listing to its owner onboards it (joins open once the owner opens a queue).
+      await tx.salon.update({ where: { id }, data: { ownerUserId: owner.id, infoOnly: false } });
       await this.audit.log(tx, { actorType: 'ADMIN', actorId: a.id, action: 'SALON_TRANSFER', targetType: 'Salon', targetId: id, pii: { newOwnerPhone: b.newOwnerPhone }, meta: { fromUserId: s.ownerUserId, toUserId: owner.id, ticket: b.ticket, note: b.note } });
     });
     return this.salonDetail(id);

@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { normalizeIndianPhone, type OwnerSalonView } from '@qcut/shared';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { defaultsFor, SalonForm, type SalonFields } from '@/components/SalonForm';
 import { Banner, Button, Card, Input, Screen, Section, T } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -9,6 +9,7 @@ import { useApi, useErrorText } from '@/lib/hooks';
 import { useI18n } from '@/lib/i18n';
 import { router } from '@/lib/nav';
 import { verifyPin } from '@/lib/owner';
+import { prefs } from '@/lib/storage';
 import type { DraftList } from '@/lib/types';
 import { C } from '@/lib/theme';
 
@@ -18,19 +19,34 @@ import { C } from '@/lib/theme';
  */
 export default function RegisterSalon() {
   const { t } = useI18n();
-  const { flow, refreshMe } = useAuth();
+  const { flow, refreshMe, user } = useAuth();
   const qc = useQueryClient();
   const errText = useErrorText();
   const drafts = useApi<DraftList>(['drafts'], '/owner/drafts');
   const type = flow.salonType ?? 'MALE';
-  const [f, setF] = useState<SalonFields>({ name: '', type, address: '', areaId: '', areaName: '', pinCode: '', chairsTotal: 2, phone: '', womenKidsOnly: false, ...defaultsFor(type) });
+  const [f, setF] = useState<SalonFields>({ name: '', type, address: '', chairsTotal: 2, phone: '', womenKidsOnly: false, ...defaultsFor(type) });
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  // Left half-way? What was typed is kept on the phone (per account, never the PIN) and restored next time.
+  const draftKey = `registerDraft.${user?.id ?? 'anon'}`;
+  const restored = useRef(false);
+  useEffect(() => {
+    prefs.get<Partial<SalonFields> | null>(draftKey, null).then((d) => {
+      if (d) setF((cur) => ({ ...cur, ...d }));
+      restored.current = true;
+    });
+  }, [draftKey]);
+  useEffect(() => {
+    if (!restored.current) return;
+    const id = setTimeout(() => prefs.set(draftKey, f), 400);
+    return () => clearTimeout(id);
+  }, [f, draftKey]);
+
   const phone = f.phone ? normalizeIndianPhone(f.phone) : null;
-  const valid = f.name.trim().length >= 2 && f.address.trim().length >= 5 && !!f.areaId && /^[1-9]\d{5}$/.test(f.pinCode) && /^\d{4}$/.test(pin) && pin === pin2 && (!f.phone || !!phone);
+  const valid = f.name.trim().length >= 2 && f.address.trim().length >= 5 && /^\d{4}$/.test(pin) && pin === pin2 && (!f.phone || !!phone);
 
   const submit = async () => {
     setBusy(true);
@@ -41,8 +57,6 @@ export default function RegisterSalon() {
           name: f.name.trim(),
           type: f.type,
           address: f.address.trim(),
-          areaId: f.areaId,
-          pinCode: f.pinCode,
           chairsTotal: f.chairsTotal,
           ownerPin: pin,
           phone: phone ?? undefined,
@@ -52,6 +66,7 @@ export default function RegisterSalon() {
         },
       });
       qc.setQueryData(['ownerSalon'], s);
+      await prefs.set(draftKey, null);
       // The owner just chose the PIN: unlock the setup tabs without asking again.
       await verifyPin(pin).catch(() => undefined);
       await refreshMe();

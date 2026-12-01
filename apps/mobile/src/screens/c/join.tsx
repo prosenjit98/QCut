@@ -3,6 +3,7 @@ import { classifyJoinLocation, type CustomerEntryView, type LocationFixInput, ty
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { OfflineBanner } from '@/components/common';
+import { BookedHero, BookingOverlay, FadeIn, PopIn } from '@/components/Motion';
 import { Banner, Button, Card, Check, Chip, ErrorView, Input, Loading, Row, Screen, Section, Stepper, T } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { clock } from '@/lib/format';
@@ -74,6 +75,8 @@ export default function Join() {
   const join = async () => {
     setBusy(true);
     setErr(null);
+    // The booking animation stays up at least this long, so a fast response doesn't just flash it.
+    const minShow = new Promise<void>((r) => setTimeout(r, 1600));
     try {
       // Re-take a fix if the one we have is older than the server's freshness window (2 min, D-24).
       let fix = loc.kind === 'fix' ? loc.fix : null;
@@ -83,8 +86,10 @@ export default function Join() {
         body: { partySize: party, serviceIds: services, note: note.trim() || undefined, fix, notificationsOk: notifOk },
       });
       await prefs.set('joinedBefore', true);
+      await minShow;
       qc.setQueryData(['myEntry'], { entry: r.entry, salonName: s.name });
       qc.invalidateQueries({ queryKey: ['salon', s.id] });
+      qc.invalidateQueries({ queryKey: ['myStats'] });
       setJoined(r.entry);
     } catch (e) {
       if (!(e instanceof ApiError && e.code === 'NETWORK')) idemKey.current = randomId();
@@ -97,24 +102,35 @@ export default function Join() {
   if (joined) {
     return (
       <Screen title={t('join.joinedTitle')} subtitle={s.name}>
-        <Card style={{ alignItems: 'center', gap: 6 }}>
-          <T variant="label">{t('queue.token')}</T>
-          <T variant="h1" style={{ fontSize: 64, lineHeight: 72, fontVariant: ['tabular-nums'] }}>
-            #{joined.token}
-          </T>
-          {joined.position != null && <T variant="h3">{t('queue.position', { position: joined.position })}</T>}
-          {joined.waitFrom != null && joined.waitTo != null && <T>{t('queue.wait', { from: clock(joined.waitFrom), to: clock(joined.waitTo) })}</T>}
-          {joined.arriveBy != null && (
-            <T variant="h3" color={C.tealDeep}>
-              {t('queue.arriveBy', { time: clock(joined.arriveBy) })}
+        <Card style={{ alignItems: 'center', gap: 6, overflow: 'visible' }}>
+          <BookedHero title={t('join.booked')} />
+          <FadeIn delay={450}>
+            <T variant="label" center>
+              {t('queue.token')}
             </T>
-          )}
-          <T variant="small" center>
-            {t('queue.missedRule', { graceMin: cfg['queue.missed_grace_min'] })}
-          </T>
+          </FadeIn>
+          <PopIn delay={520} from={0.3}>
+            <T variant="h1" style={{ fontSize: 64, lineHeight: 72, fontVariant: ['tabular-nums'] }}>
+              #{joined.token}
+            </T>
+          </PopIn>
+          <FadeIn delay={650} style={{ alignItems: 'center', gap: 6 }}>
+            {joined.position != null && <T variant="h3">{t('queue.position', { position: joined.position })}</T>}
+            {joined.waitFrom != null && joined.waitTo != null && <T>{t('queue.wait', { from: clock(joined.waitFrom), to: clock(joined.waitTo) })}</T>}
+            {joined.arriveBy != null && (
+              <T variant="h3" color={C.tealDeep}>
+                {t('queue.arriveBy', { time: clock(joined.arriveBy) })}
+              </T>
+            )}
+            <T variant="small" center>
+              {t('queue.missedRule', { graceMin: cfg['queue.missed_grace_min'] })}
+            </T>
+          </FadeIn>
         </Card>
         {joined.trust === 'APPROXIMATE' && <Banner tone="info" icon="location-outline" text={t('join.locationApprox')} />}
-        <Button title={t('salon.seeMyQueue')} big onPress={() => router.replace('/c/queue')} style={{ marginTop: 12 }} />
+        <FadeIn delay={800}>
+          <Button title={t('salon.seeMyQueue')} big glow iconRight="arrow-forward" onPress={() => router.replace('/c/queue')} style={{ marginTop: 12 }} />
+        </FadeIn>
       </Screen>
     );
   }
@@ -199,7 +215,8 @@ export default function Join() {
         <Banner tone="bad" icon="alert-circle" text={err} />
       )}
       {online === false && <T variant="small">{t('join.offline')}</T>}
-      <Button title={t('join.confirm')} big onPress={join} loading={busy} disabled={!canJoin} style={{ marginTop: 12 }} />
+      <Button title={t('join.confirm')} big glow onPress={join} loading={busy} disabled={!canJoin} style={{ marginTop: 12 }} />
+      <BookingOverlay visible={busy} title={t('join.booking')} hint={t('join.bookingHint')} />
     </Screen>
   );
 }

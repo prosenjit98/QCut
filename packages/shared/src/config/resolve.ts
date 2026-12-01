@@ -262,6 +262,14 @@ export function validateAdminConfigWrite(key: string, scope: 'GLOBAL' | 'SALON',
   return { ok: true, value: v };
 }
 
+/** Salon response buffer steps, in the order they must fire (each no earlier than the one before). */
+export const PRESENCE_STEP_KEYS = ['presence.ping_after_min', 'presence.freeze_after_min', 'presence.join_block_after_min'] as const;
+
+/** ping ≤ not-responding ≤ joins blocked. False when a write would put the steps out of order. */
+export function presenceStepsInOrder(v: Pick<ConfigValues, (typeof PRESENCE_STEP_KEYS)[number]>): boolean {
+  return v['presence.ping_after_min'] <= v['presence.freeze_after_min'] && v['presence.freeze_after_min'] <= v['presence.join_block_after_min'];
+}
+
 /** The subset of effective values sent to clients (GET /config/client). */
 export function clientConfig(values: ConfigValues): Partial<ConfigValues> {
   const out: Partial<Record<ConfigKey, ConfigScalar>> = {};

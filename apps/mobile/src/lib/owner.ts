@@ -6,6 +6,7 @@ import { api, type ApiError } from './api';
 import { useAuth } from './auth';
 import { useRefetchOnFocus } from './hooks';
 import { useRooms } from './socket';
+import { router } from './nav';
 import { getDeviceId } from './storage';
 
 // ---------------------------------------------------------------- owner salon (SAL-04, SAL-05, BR-20)
@@ -124,4 +125,40 @@ export function useOwnerHeartbeat(enabled: boolean, intervalSec: number, boardMo
       stop();
     };
   }, [enabled, intervalSec, qc]);
+}
+
+// ---------------------------------------------------------------- onboarding resume
+
+/** Salon statuses where setup is still under way (the owner should land on it, not on the Queue tab). */
+const SETUP_STATUSES = new Set(['DRAFT', 'CHANGES_REQUESTED', 'SUBMITTED']);
+
+/** First unfinished checklist step (same order as the Salon tab checklist), or null when every step is done. */
+export function nextOnboardingStep(s: OwnerSalonView): '/o/pin-location' | '/o/photos' | '/o/hours' | '/o/services' | null {
+  if (s.lat == null || s.lng == null) return '/o/pin-location';
+  if (!s.photos.some((p) => p.isShopFront)) return '/o/photos';
+  if (!s.hours.length) return '/o/hours';
+  if (!s.services.length) return '/o/services';
+  return null;
+}
+
+/**
+ * Once per app start: an owner whose salon setup is unfinished lands where they left off: the Salon tab (setup
+ * checklist), with the first unfinished step opened on top (Back returns to the checklist). Draft / changes
+ * requested only get the step; submitted (waiting for verification) just opens the checklist and its status.
+ */
+// Salons already resumed in this app run. Module-level, not a ref: the reset below remounts the owner tabs, and a
+// ref would let the fresh instance resume (and push the step) a second time.
+const resumedThisRun = new Set<string>();
+
+export function useResumeOnboarding() {
+  const q = useOwnerSalon();
+  useEffect(() => {
+    const s = q.data;
+    if (!s || resumedThisRun.has(s.id)) return;
+    resumedThisRun.add(s.id);
+    if (!SETUP_STATUSES.has(s.status)) return;
+    const next = s.status === 'SUBMITTED' ? null : nextOnboardingStep(s);
+    // One reset: the Salon tab (checklist) with the unfinished step on top, so Back lands on the checklist.
+    requestAnimationFrame(() => router.resetTo(next ? ['/o/salon', next] : ['/o/salon']));
+  }, [q.data]);
 }

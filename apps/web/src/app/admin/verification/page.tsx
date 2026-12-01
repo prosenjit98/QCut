@@ -66,7 +66,7 @@ export default function VerificationPage() {
                     ),
                   },
                   { h: 'Type', c: (r) => salonTypeLabel(r.type) },
-                  { h: 'Area / zone', c: (r) => `${r.areaName} · ${r.zoneName}` },
+                  { h: 'Area / zone', c: (r) => [r.areaName, r.zoneName].filter(Boolean).join(' · ') || '—' },
                   { h: 'Status', c: (r) => <StatusChip status={r.status} /> },
                   { h: 'Submitted', c: (r) => dt(r.submittedAt ?? r.createdAt) },
                   {

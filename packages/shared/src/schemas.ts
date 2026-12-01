@@ -8,6 +8,7 @@
  */
 import { z } from 'zod';
 import { ERROR_CODES, ErrorCode } from './errors';
+import { REEL_PROVIDERS } from './reels';
 import {
   ADMIN_CAPABILITIES,
   ADMIN_ROLES,
@@ -437,7 +438,8 @@ export const discoveryQuerySchema = z
     cursor: z.string().optional(),
     limit: z.coerce.number().int().min(1).max(50).default(20),
   })
-  .refine((v) => (v.lat !== undefined && v.lng !== undefined) || v.areaId !== undefined, { message: 'LOCATION_OR_AREA_REQUIRED' });
+  // Open across India: with a point, salons near it; without one, every listed salon (name search, no distance).
+  .refine((v) => (v.lat === undefined) === (v.lng === undefined), { message: 'LAT_AND_LNG_TOGETHER' });
 
 export const ratingSummarySchema = z.object({ avg: z.number(), count: z.number().int() });
 
@@ -450,7 +452,8 @@ export const salonCardSchema = z.object({
   lat: z.number(),
   lng: z.number(),
   distanceM: z.number().int().nullable(),
-  areaName: z.string(),
+  /** Legacy reference-data area, when the salon has one (salons anywhere in India need none). */
+  areaName: z.string().nullable(),
   womenKidsOnly: z.boolean(),
   status: z.enum(SALON_CARD_STATUSES),
   breakUntil: millisSchema.nullable(),
@@ -462,13 +465,15 @@ export const salonCardSchema = z.object({
   rating: ratingSummarySchema.nullable(),
   /** "Open till 1 AM": the scheduled close (HH:mm) when open now. */
   openTill: hhmmSchema.nullable(),
+  /** Listed for information by QCut (admin / agent); not onboarded, so customers cannot join. */
+  infoOnly: z.boolean().default(false),
 });
 export type SalonCard = z.infer<typeof salonCardSchema>;
 
 export const discoveryResponseSchema = z.object({
   items: z.array(salonCardSchema),
   nextCursor: z.string().nullable(),
-  /** "QCut isn't in your area yet". */
+  /** Always false now that QCut is open across India; kept for older app builds. */
   outOfArea: z.boolean(),
   areaId: idSchema.nullable(),
 });
@@ -483,7 +488,7 @@ export const serviceViewSchema = z.object({
 
 export const salonDetailSchema = salonCardSchema.extend({
   address: z.string(),
-  pinCode: pinCodeSchema,
+  pinCode: pinCodeSchema.nullable(),
   photos: z.array(z.object({ id: idSchema, url: z.string(), isShopFront: z.boolean() })),
   hours: z.array(hoursRangeSchema),
   closedToday: z.boolean(),
@@ -577,8 +582,6 @@ export const registerSalonRequestSchema = z.object({
   name: z.string().trim().min(2).max(80),
   type: salonTypeSchema,
   address: z.string().trim().min(5).max(300),
-  areaId: idSchema,
-  pinCode: pinCodeSchema,
   chairsTotal: z.number().int().min(1).max(20),
   ownerPin: ownerPinSchema,
   phone: phoneSchema.optional(),
@@ -589,8 +592,6 @@ export const registerSalonRequestSchema = z.object({
 export const updateSalonRequestSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   address: z.string().trim().min(5).max(300).optional(),
-  areaId: idSchema.optional(),
-  pinCode: pinCodeSchema.optional(),
   chairsTotal: z.number().int().min(1).max(20).optional(),
   phone: phoneSchema.nullable().optional(),
   showPhone: z.boolean().optional(),
@@ -622,8 +623,8 @@ export const ownerSalonViewSchema = z.object({
   name: z.string(),
   type: salonTypeSchema,
   address: z.string(),
-  areaId: idSchema,
-  pinCode: pinCodeSchema,
+  areaId: idSchema.nullable(),
+  pinCode: pinCodeSchema.nullable(),
   lat: z.number().nullable(),
   lng: z.number().nullable(),
   pinAccuracyM: z.number().nullable(),
@@ -746,10 +747,11 @@ export const adminSalonListItemSchema = z.object({
   name: z.string(),
   type: salonTypeSchema,
   status: z.enum(SALON_STATUSES),
-  areaName: z.string(),
-  zoneName: z.string(),
+  areaName: z.string().nullable(),
+  zoneName: z.string().nullable(),
   createdAt: millisSchema,
   submittedAt: millisSchema.nullable(),
+  infoOnly: z.boolean().default(false),
 });
 export const adminSalonListResponseSchema = paginated(adminSalonListItemSchema);
 export const adminSalonDetailSchema = ownerSalonViewSchema.extend({
@@ -928,8 +930,6 @@ export const draftSalonCreateRequestSchema = z.object({
   name: z.string().trim().min(2).max(80),
   type: salonTypeSchema,
   address: z.string().trim().min(5).max(300),
-  areaId: idSchema,
-  pinCode: pinCodeSchema,
   chairsTotal: z.number().int().min(1).max(20),
 });
 export const draftSalonUpdateRequestSchema = draftSalonCreateRequestSchema.partial();
@@ -940,8 +940,8 @@ export const draftSalonViewSchema = z.object({
   name: z.string(),
   type: salonTypeSchema,
   address: z.string(),
-  areaId: idSchema,
-  pinCode: pinCodeSchema,
+  areaId: idSchema.nullable(),
+  pinCode: pinCodeSchema.nullable(),
   chairsTotal: z.number().int(),
   lat: z.number().nullable(),
   lng: z.number().nullable(),
@@ -992,3 +992,128 @@ export type CommandResponse = z.infer<typeof commandResponseSchema>;
 export type DaySummary = z.infer<typeof daySummarySchema>;
 export type ConfigEffectiveItem = z.infer<typeof configEffectiveItemSchema>;
 export type DraftSalonView = z.infer<typeof draftSalonViewSchema>;
+
+// ---------------------------------------------------------------------------
+// Analytics: owner Insights (no PIN: read-only, no personal data) and customer stats
+// ---------------------------------------------------------------------------
+
+export const ANALYTICS_RANGES = [7, 30, 90] as const;
+export const analyticsQuerySchema = z.object({ days: z.coerce.number().int().refine((d) => (ANALYTICS_RANGES as readonly number[]).includes(d), 'days is 7, 30 or 90').default(30) });
+
+export const ownerAnalyticsResponseSchema = z.object({
+  days: z.number().int(),
+  from: z.string(),
+  to: z.string(),
+  totals: z.object({
+    joined: z.number().int(),
+    served: z.number().int(),
+    servedApp: z.number().int(),
+    servedWalkIn: z.number().int(),
+    /** People served (party sizes summed). */
+    people: z.number().int(),
+    missed: z.number().int(),
+    removed: z.number().int(),
+    left: z.number().int(),
+    uniqueCustomers: z.number().int(),
+    repeatCustomers: z.number().int(),
+    daysOpen: z.number().int(),
+  }),
+  /** Fraction 0..1 of app joins that were missed. */
+  missRate: z.number().nullable(),
+  avgWaitMin: z.number().nullable(),
+  avgServiceMin: z.number().nullable(),
+  /** One row per business date in the range, oldest first. */
+  daily: z.array(z.object({ date: z.string(), served: z.number().int(), missed: z.number().int() })),
+  /** Joins per IST hour 0..23. */
+  hours: z.array(z.number().int()),
+  /** Served per weekday, Sunday = 0. */
+  weekdays: z.array(z.number().int()),
+  topServices: z.array(z.object({ name: z.string(), count: z.number().int() })),
+  rating: z.object({ avg: z.number().nullable(), count: z.number().int(), inRange: z.number().int() }),
+});
+export type OwnerAnalytics = z.infer<typeof ownerAnalyticsResponseSchema>;
+
+export const customerStatsResponseSchema = z.object({
+  visits: z.number().int(),
+  visitsThisMonth: z.number().int(),
+  salonsVisited: z.number().int(),
+  avgWaitMin: z.number().nullable(),
+  totalWaitMin: z.number().int(),
+  missed: z.number().int(),
+  left: z.number().int(),
+  ratingsGiven: z.number().int(),
+  favourite: z.object({ salonId: idSchema, name: z.string(), visits: z.number().int() }).nullable(),
+  lastVisitAt: millisSchema.nullable(),
+  memberSince: millisSchema,
+});
+export type CustomerStats = z.infer<typeof customerStatsResponseSchema>;
+
+// ---------------------------------------------------------------- reels while you wait
+
+export const reelProviderSchema = z.enum(REEL_PROVIDERS);
+/** One embeddable public video. `source` SALON = the salon's own link; QCUT = curated by QCut admins (salonId null). */
+export const reelViewSchema = z.object({
+  id: idSchema,
+  provider: reelProviderSchema,
+  videoId: z.string(),
+  url: z.string(),
+  title: z.string().nullable(),
+  source: z.enum(['SALON', 'QCUT']),
+  active: z.boolean(),
+  sortOrder: z.number().int(),
+});
+export type ReelView = z.infer<typeof reelViewSchema>;
+export const reelsResponseSchema = z.object({ items: z.array(reelViewSchema) });
+export type ReelsResponse = z.infer<typeof reelsResponseSchema>;
+/** Owner or admin adds a reel by pasting its link (parsed with `parseReelUrl`; unsupported links → VALIDATION_FAILED). */
+export const reelAddRequestSchema = z.object({ url: z.string().trim().min(5).max(500), title: z.string().trim().max(80).nullable().optional() });
+export type ReelAddRequest = z.infer<typeof reelAddRequestSchema>;
+export const reelUpdateRequestSchema = z.object({
+  title: z.string().trim().max(80).nullable().optional(),
+  active: z.boolean().optional(),
+  sortOrder: z.number().int().min(0).max(1000).optional(),
+});
+export type ReelUpdateRequest = z.infer<typeof reelUpdateRequestSchema>;
+
+// ---------------------------------------------------------------- info-only salons (listed by admin / agent)
+
+/**
+ * A salon QCut lists for information only (name, type, address, map, phone): added by an admin or a field agent,
+ * no owner, no queue. Customers see it in Explore with "Info only · not on QCut yet" and cannot join.
+ */
+export const infoSalonInputSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  type: salonTypeSchema,
+  address: z.string().trim().min(5).max(200),
+  lat: z.number().min(6).max(37.6),
+  lng: z.number().min(68).max(97.5),
+  /** Shown to customers so they can call ahead. */
+  phone: phoneSchema.nullable().optional(),
+});
+export type InfoSalonInput = z.infer<typeof infoSalonInputSchema>;
+/** Bulk upload: rows parsed from a CSV in the browser, validated one by one on the server. */
+export const infoSalonImportRequestSchema = z.object({ rows: z.array(z.unknown()).min(1).max(500) });
+export const infoSalonViewSchema = z.object({
+  id: idSchema,
+  code: z.string(),
+  name: z.string(),
+  type: salonTypeSchema,
+  address: z.string(),
+  lat: z.number(),
+  lng: z.number(),
+  phone: z.string().nullable(),
+  status: z.enum(SALON_STATUSES),
+  createdAt: millisSchema,
+  createdBy: z.string().nullable(),
+  /** Close match nearby (similar name, ≤ 150 m) waiting for an admin decision; null once reviewed or when none. */
+  possibleDuplicate: z.object({ id: idSchema, code: z.string(), name: z.string(), distanceM: z.number().int() }).nullable(),
+});
+export type InfoSalonView = z.infer<typeof infoSalonViewSchema>;
+export const infoSalonImportResultSchema = z.object({
+  created: z.number().int(),
+  skipped: z.number().int(),
+  /** Rows listed but flagged as a possible duplicate (admin decides). */
+  flagged: z.number().int(),
+  results: z.array(z.object({ row: z.number().int(), ok: z.boolean(), id: idSchema.optional(), name: z.string().optional(), error: z.string().optional(), warning: z.string().optional() })),
+});
+export type InfoSalonImportResult = z.infer<typeof infoSalonImportResultSchema>;

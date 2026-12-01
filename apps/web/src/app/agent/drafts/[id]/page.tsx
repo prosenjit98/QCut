@@ -4,7 +4,7 @@ import { CONFIG_DEFAULTS, draftSalonUpdateRequestSchema, normalizeIndianPhone, p
 import { useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { AreaSelect, SalonTypeSelect, issuesByField, useAgentAreas } from '@/components/agent-areas';
+import { SalonTypeSelect, issuesByField } from '@/components/agent-areas';
 import { PinMap } from '@/components/map';
 import { Button, ButtonLink, Card, Checkbox, Chip, Empty, ErrorBox, Field, Icon, Input, KV, Notice, PageHeader, Spinner, StatusChip, Textarea } from '@/components/ui';
 import { api, ApiError, describeError } from '@/lib/api';
@@ -95,9 +95,8 @@ export default function DraftDetailPage() {
 /* ------------------------------------------------------------------ details */
 
 function DetailsCard({ draft, disabled, onSaved }: { draft: DraftSalonView; disabled: boolean; onSaved: (d: DraftSalonView) => void }) {
-  const areas = useAgentAreas();
   const toast = useToast();
-  const initial = () => ({ ownerPhone: '', name: draft.name, type: draft.type as SalonType, address: draft.address, areaId: draft.areaId, pinCode: draft.pinCode, chairsTotal: String(draft.chairsTotal) });
+  const initial = () => ({ ownerPhone: '', name: draft.name, type: draft.type as SalonType, address: draft.address, chairsTotal: String(draft.chairsTotal) });
   const [f, setF] = useState(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -111,8 +110,6 @@ function DetailsCard({ draft, disabled, onSaved }: { draft: DraftSalonView; disa
   if (f.name !== draft.name) changes.name = f.name;
   if (f.type !== draft.type) changes.type = f.type;
   if (f.address !== draft.address) changes.address = f.address;
-  if (f.areaId !== draft.areaId) changes.areaId = f.areaId;
-  if (f.pinCode !== draft.pinCode) changes.pinCode = f.pinCode;
   if (Number(f.chairsTotal) !== draft.chairsTotal) changes.chairsTotal = Number(f.chairsTotal);
   const dirty = Object.keys(changes).length > 0;
 
@@ -157,20 +154,6 @@ function DetailsCard({ draft, disabled, onSaved }: { draft: DraftSalonView; disa
             <Textarea rows={3} maxLength={300} disabled={disabled} value={f.address} onChange={(e) => set('address', e.target.value)} />
           </Field>
         </div>
-        <Field label="Area" error={errors.areaId}>
-          <AreaSelect
-            data={areas.data}
-            value={f.areaId}
-            disabled={disabled}
-            onChange={(id) => {
-              const a = areas.data?.areas.find((x) => x.id === id);
-              setF((x) => ({ ...x, areaId: id, pinCode: a ? a.pinCode : x.pinCode }));
-            }}
-          />
-        </Field>
-        <Field label="PIN code" error={errors.pinCode}>
-          <Input inputMode="numeric" maxLength={6} disabled={disabled} value={f.pinCode} onChange={(e) => set('pinCode', e.target.value.replace(/\D/g, ''))} />
-        </Field>
         <div className="sm:col-span-2">
           <Field
             label="Change owner's phone (optional)"

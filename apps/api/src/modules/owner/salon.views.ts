@@ -18,9 +18,9 @@ export function serviceViews(s: Pick<SalonFull, 'services'>) {
   return s.services.map((x) => ({ id: x.id, name: x.name, durationMin: x.durationMin, priceFrom: x.priceFrom, queueable: x.queueable }));
 }
 
-/** Listed in Explore: VERIFIED, pinned on site, zone enabled (BR-20, SAL-01). */
-export function isListed(s: Pick<SalonFull, 'status' | 'lat' | 'lng' | 'area'>): boolean {
-  return s.status === 'VERIFIED' && s.lat !== null && s.lng !== null && s.area.zone.enabled;
+/** Listed in Explore: VERIFIED and pinned on site (BR-20, SAL-01). Open anywhere in India: no zone gate. */
+export function isListed(s: Pick<SalonFull, 'status' | 'lat' | 'lng'>): boolean {
+  return s.status === 'VERIFIED' && s.lat !== null && s.lng !== null;
 }
 
 export function ownerSalonView(s: SalonFull, storage: StorageService, cutover: string, now = Date.now()): OwnerSalonView {

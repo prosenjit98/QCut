@@ -8,6 +8,7 @@ import { LANGUAGE_NAMES, useI18n } from '@/lib/i18n';
 import { router } from '@/lib/nav';
 import { usePinToken, verifyPin } from '@/lib/owner';
 import { avatarShade, C, initials, stateLook, type Tone } from '@/lib/theme';
+import { FadeIn } from './Motion';
 import { Badge, Banner, Button, Card, Icon, Input, Row, Screen, Segmented, Sheet, T } from './ui';
 
 /** Entry state chip per PRD §12 (icon + text + colour). Called names no chair: none is reserved (PRD v0.5). */
@@ -71,12 +72,14 @@ const LIVE_STATUSES: ReadonlySet<SalonCardStatus> = new Set(['OPEN', 'ON_BREAK',
  * Explore card (DSC-01). Hierarchy: avatar · name · type and distance · status chip; then the queue strip ("N in
  * line" and the wait, the thing people decide on) and the opening hours. Rating shows from 5 ratings (L6).
  */
-export function SalonCard({ s, onPress }: { s: SalonCardT; onPress: () => void }) {
+export function SalonCard({ s, onPress, index = 0 }: { s: SalonCardT; onPress: () => void; index?: number }) {
   const { t } = useI18n();
   const wait = waitRange(s.waitLowMin, s.waitHighMin, t);
   const live = LIVE_STATUSES.has(s.status);
   const where = s.distanceM != null ? t('explore.away', { d: distance(s.distanceM, t) }) : s.areaName;
+  // Cards cascade in: a short stagger for the first screenful, none after that.
   return (
+    <FadeIn delay={Math.min(index, 7) * 55} offset={18}>
     <Card onPress={onPress} accessibilityLabel={s.name} style={{ padding: 14 }}>
       <Row style={{ alignItems: 'flex-start' }} gap={12}>
         <SalonAvatar name={s.name} uri={s.thumbnailUrl} />
@@ -89,7 +92,7 @@ export function SalonCard({ s, onPress }: { s: SalonCardT; onPress: () => void }
             <T variant="small">{[t(`salonType.${s.type}`), where].filter(Boolean).join(' · ')}</T>
           </Row>
           <Row wrap gap={6} style={{ marginTop: 4 }}>
-            <SalonStatusChip status={s.status} breakUntil={s.breakUntil} />
+            {s.infoOnly ? <Badge text={t('salon.infoOnly')} tone="muted" icon="information-circle-outline" /> : <SalonStatusChip status={s.status} breakUntil={s.breakUntil} />}
             {s.womenKidsOnly && <Badge text={t('salon.womenKidsOnly')} tone="info" icon="people-outline" />}
             {s.rating && s.rating.count >= 5 && (
               <Row gap={3} style={{ minHeight: 24 }}>
@@ -127,6 +130,7 @@ export function SalonCard({ s, onPress }: { s: SalonCardT; onPress: () => void }
         </Row>
       )}
     </Card>
+    </FadeIn>
   );
 }
 

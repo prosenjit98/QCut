@@ -54,6 +54,7 @@ This is the contract for the three builders: the NestJS API (`apps/api`), the Ne
 | PUT | `/me/push-token` | CUSTOMER, OWNER | `pushTokenRequest` | `okResponse` | — | §8 |
 | DELETE | `/me` | CUSTOMER, OWNER (+PIN for owner) | `deleteAccountRequest` | `okResponse` | DELETE_BLOCKED_QUEUE_OPEN, DELETE_BLOCKED_SERVING, PIN_REQUIRED | AUTH-04 (D-07) |
 | GET | `/me/misses` | CUSTOMER | — | `missSummary` | — | CUS-06, BR-19 |
+| GET | `/me/stats` | CUSTOMER | — | `customerStatsResponse` (own entries, 12 months) | — | CUS-06 |
 | POST | `/public/deletion-requests` | public (OTP purpose `DELETION_REQUEST`) | `publicDeletionRequest` | `okResponse` | OTP_INVALID, OTP_EXPIRED, DELETE_BLOCKED_SERVING, DELETE_BLOCKED_QUEUE_OPEN | AUTH-04, Play |
 | GET | `/config/client?salonId=` | public | — | `clientConfigResponse` (`clientConfig(values)`) | — | §4.9 |
 | GET | `/health` | public | — | `{ ok, version, serverTime }` | — | NFR-11 |
@@ -68,16 +69,17 @@ This is the contract for the three builders: the NestJS API (`apps/api`), the Ne
 |---|---|---|---|---|---|---|
 | GET | `/areas` | public | — | `areasResponse` (zones + areas, with `enabled` flags) | — | DSC-01, MAP-02 |
 | GET | `/zones` | public | — | the same `areasResponse` (alias of `/areas`) | — | DSC-01 |
-| GET | `/discovery/salons` | public (customer token optional) | `discoveryQuery` (query string) | `discoveryResponse` | LOCATION_OR_AREA_REQUIRED (VALIDATION_FAILED) | DSC-01, DSC-02 |
+| GET | `/discovery/salons` | public (customer token optional) | `discoveryQuery` (query string) | `discoveryResponse` | VALIDATION_FAILED (`lat` without `lng` or the reverse) | DSC-01, DSC-02 |
 | GET | `/salons/:salonId` | public (customer token gives `join`) | — | `salonDetail` | SALON_NOT_FOUND | DSC-03 |
+| GET | `/salons/:salonId/reels` | public | — | `reelsResponse` (salon's own active reels, then QCut picks; empty when `engagement.reels.enabled` is off) | SALON_NOT_FOUND | Reels |
 | GET | `/service-templates?type=` | OWNER, AGENT, SUPER_ADMIN | — | `serviceTemplateView[]` | — | SAL-03 |
 | GET | `/feedback-tags?type=` | CUSTOMER, OWNER | — | `feedbackTagView[]` | — | FBK-01 |
 
 Discovery works like this:
 - `maxWaitMin` keeps only salons whose current wait lower bound (`waitLowMin`) is at most that many minutes; salons with no wait estimate (not open, ETA hidden) are left out.
 - `salonDetail.join.reason` is an error code (`ERROR_CODES`, e.g. `QUEUE_DAY_NOT_FOUND`, `QUEUE_CLOSED`, `ALREADY_IN_QUEUE`) or null; localise it with `errorText`.
-- Only VERIFIED salons are listed (when `verification.required_before_listing` is on) that are not SUSPENDED or ARCHIVED, are in enabled zones and are of enabled types.
-- The search uses a bounding box (`boundingBox`) plus `haversineM`, sorted by distance. `outOfArea` is true when the point is in no enabled zone.
+- QCut is open anywhere in India: zones and areas no longer gate discovery or joins. Only VERIFIED salons are listed (when `verification.required_before_listing` is on) that are not SUSPENDED or ARCHIVED, are pinned on site and are of enabled types.
+- With `lat`/`lng`: a bounding box (`boundingBox`) plus `haversineM`, sorted by distance. Without a point (location off): every listed salon across India, best rated first, no `distanceM`, narrowed by `q` (scan capped at 500). A legacy `areaId` still centres the search on that area. `outOfArea` is always false and `areaId` null (kept for older app builds).
 - `status` comes from `salonCardStatus(todayQueueDay, salonStatus, now, cfg)`. `inLine`, `people` and the wait come from `publicQueueSummary`.
 - `rating` is `publicRating(...)`: shown only with the flag on and at least 5 ratings. `openTill` comes from `isOpenNow`.
 - The map view needs `discovery.map.enabled`. The list always works.
@@ -131,9 +133,13 @@ Eligibility is checked with `canRate(...)`. Comments go through `sanitizeComment
 | PUT | `/owner/salon/hours` | OWNER (+PIN) | `hoursRequest` | `ownerSalonView` | HOURS_INVALID (`validateHours` details) | SAL-02 |
 | POST | `/owner/salon/closed-today` | OWNER | `closedTodayRequest` | `ownerSalonView` | — | SAL-02 |
 | PUT | `/owner/salon/services` | OWNER (+PIN) | `servicesRequest` | `ownerSalonView` | — | SAL-03 |
-| POST | `/owner/salon/photos` | OWNER (multipart `file`, `isShopFront`) | — | `ownerSalonView` | VALIDATION_FAILED | SAL-01 |
+| POST | `/owner/salon/photos` | OWNER (multipart `file`; +PIN when replacing) | — | `ownerSalonView` | VALIDATION_FAILED, PIN_REQUIRED | SAL-01 |
 | DELETE | `/owner/salon/photos/:photoId` | OWNER (+PIN) | — | `ownerSalonView` | — | SAL-01 |
+| GET | `/owner/salon/reels` | OWNER | — | `reelsResponse` | — | Reels |
+| POST | `/owner/salon/reels` | OWNER (+PIN) | `reelAddRequest` | `reelsResponse` | VALIDATION_FAILED (`issue`: UNSUPPORTED_REEL_LINK, DUPLICATE, TOO_MANY_REELS), PIN_REQUIRED | Reels |
+| DELETE | `/owner/salon/reels/:reelId` | OWNER (+PIN) | — | `reelsResponse` | NOT_FOUND, PIN_REQUIRED | Reels |
 | POST | `/owner/salon/submit` | OWNER | — | `ownerSalonView` (status SUBMITTED) | VALIDATION_FAILED (shop-front photo, pin) | SAL-01, BR-20 |
+| GET | `/owner/analytics?days=7\|30\|90` | OWNER (no PIN: aggregate counts only) | `analyticsQuery` | `ownerAnalyticsResponse` | VALIDATION_FAILED | Insights |
 | GET | `/owner/drafts` | OWNER | — | `draftListResponse` (drafts whose `draftOwnerPhoneHash` matches) | — | SAL-01, ADM-04 |
 | POST | `/owner/drafts/:draftId/accept` | OWNER (OTP on own phone) | `draftAcceptRequest` | `ownerSalonView` | NOT_FOUND, SALON_EXISTS | SAL-01, ADM-04 |
 | POST | `/owner/pin` | OWNER | `ownerPinSetRequest` | `okResponse` | — | SAL-04 |
@@ -293,6 +299,8 @@ All admin routes are under `/admin`. Every write is audited (`AuditLog` with per
 | GET | `/admin/zones`, `/admin/areas`, `/admin/service-templates`, `/admin/feedback-tags` | SUPER_ADMIN | — | `{ items: …View[] }` | — | ADM-07 |
 | POST | same paths | SUPER_ADMIN | `zoneUpsertRequest`, `areaUpsertRequest`, `serviceTemplateUpsertRequest`, `feedbackTagUpsertRequest` | the matching `…View` | VALIDATION_FAILED (`reason: DUPLICATE`) | ADM-07 |
 | PATCH | `/admin/{zones,areas,service-templates,feedback-tags}/:id` | SUPER_ADMIN | the upsert schema, every field optional | the matching `…View` | NOT_FOUND, VALIDATION_FAILED | ADM-07 |
+| GET / POST | `/admin/reels` | SUPER_ADMIN | — / `reelAddRequest` | `reelsResponse` / `reelView` (QCut picks, `salonId` null) | VALIDATION_FAILED (UNSUPPORTED_REEL_LINK, DUPLICATE) | Reels |
+| PATCH / DELETE | `/admin/reels/:id` | SUPER_ADMIN | `reelUpdateRequest` (title, active, sortOrder) / — | `reelView` / `{ ok }` | NOT_FOUND | Reels |
 | GET | `/admin/cities` | SUPER_ADMIN | — | `{ items: { id, name, nameBn, center, radiusKm, enabled }[] }` (for `zoneUpsert.cityId`) | — | ADM-07 |
 | GET | `/admin/notification-templates` | SUPER_ADMIN | — | `{ items: notificationTemplateView[] }` (read-only) | — | ADM-07 |
 | GET | `/admin/config/catalogue` | SUPER_ADMIN | — | `configCatalogueResponse` (`CONFIG_CATALOGUE`, exposed keys; `?all=1` for tunables) | — | ADM-02 |
@@ -421,7 +429,7 @@ These clarify behaviour the tables above leave open. They are implemented and co
 
 - **Client config:** `queue.day_cutover` (the effective value) is client-visible, so owners can show the business-day boundary.
 - **Query booleans** (`openNow`, `reported`) accept `true`/`false`/`1`/`0` (`queryBooleanSchema`); `"false"` is false.
-- **Discovery:** `view=map` additionally requires `discovery.map.enabled` (FEATURE_OFF). `maxKm` defaults to 10. `outOfArea` is true when the nearest area is in a zone that isn't enabled, or more than 8 km away. `cursor` is an opaque offset string.
+- **Discovery:** `view=map` additionally requires `discovery.map.enabled` (FEATURE_OFF). `maxKm` defaults to 10. `outOfArea` is always false (open across India). `cursor` is an opaque offset string.
 - **`GET /me/entry`** returns the active entry, or else the most recent entry updated in the last 6 hours (so the app can show Done / Removed / Day closed outcomes).
 - **Idempotency-Key** is required on `/owner/queue/*` writes and on joins; optional on `/entries/:id/im-here|leave|give-up`.
 - **Owner salon `PATCH`, hours, services, photo delete, config writes, feedback reads/reports and Close now** need the PIN token (`X-Owner-Pin-Token` header or body `pinToken`). Changing an existing PIN (`POST /owner/pin`) also needs it.
@@ -430,3 +438,13 @@ These clarify behaviour the tables above leave open. They are implemented and co
 - **Owner presence:** heartbeat and ping-ack always record presence; other owner requests (and failed queue commands, D-26) record it at most once per 30 s per salon.
 - **Turn fallback** rows are `Notification` rows with `type: TURN_FALLBACK`, channel WHATSAPP or SMS, `fallbackOfId` → the unacknowledged YOUR_TURN push.
 - **Sealed log kinds:** `QUEUE_PII` (walk-in names and notes at close), `ACCOUNT_DELETED`, `JOIN_LOCATION` (7-day purge), `OTP_SEND_LOG`, `SALON_PROFILE` (30 days after archive).
+
+**Salon photo (one per salon).** An owner's salon has a single shop-front photo. Uploading when it already exists replaces it; that removes a photo, so it needs the owner PIN token like DELETE. The new photo is always the shop front. Salons have no required area or PIN code (`areaId` / `pinCode` are nullable legacy fields).
+
+**Insights.** `GET /owner/analytics` returns totals (joined, served by source, people, missed, removed, left, unique / repeat app customers, days open), the app miss rate, average wait (join → serving start) and service time (serving start → done, auto-completed excluded; values over 6 h ignored), one row per business date, joins per IST hour, served per weekday, the top 5 services and the rating. No personal data, so no PIN.
+
+**Reels while you wait.** Customers on My Queue (Waiting, or Near and not yet called) see a strip of short videos: the salon's own reels first (up to 10, added by the owner with the PIN), then up to 20 QCut picks (web admin, Reference data → QCut reels, audited). Only individual public videos are accepted, parsed by `parseReelUrl` in `@qcut/shared`: YouTube (`/shorts/`, `/watch?v=`, `youtu.be/`, `/embed/`, `/live/`), Instagram (`/reel/`, `/reels/`, `/p/`, `/tv/`) and Facebook (`/reel/`, `/watch?v=`, `/<page>/videos/`, `fb.watch/`). The link is stored in canonical form. Each video plays in the provider's own embed (`reelEmbedUrl`); provider feeds are never shown, because there is no sanctioned way to embed them. Nothing loads until the customer taps a reel, and the player closes when the customer is called. Global and per-salon switch: `engagement.reels.enabled`.
+
+**Salon response buffer.** How long the owner app may stay silent (no heartbeat) before each step, admin-set globally or per salon (`PUT /admin/config/{global | salons/:salonId}/:key`): `presence.ping_after_min` (default 3: silent push ping to the owner), `presence.freeze_after_min` (default 5: customers see "Salon not responding"; calls and grace timers pause), `presence.join_block_after_min` (default 10: online joins blocked, OWNER_NOT_RESPONDING). The steps must stay ping ≤ not responding ≤ joins blocked for the values in force at the written scope; a write or reset that breaks the order returns 400 CONFIG_ORDER_INVALID (details: `key`, `ping`, `notResponding`, `joinsBlocked`). The web editor saves several step changes in an order that never breaks the rule (lowered steps first, from ping; raised steps after, from joins blocked).
+
+**Info-only salons.** `GET | POST /admin/info-salons`, `POST /admin/info-salons/import`, `DELETE /admin/info-salons/:id` (SUPER_ADMIN, all listings) and the same under `/agent/info-salons` (AGENT, own listings only). Body `infoSalonInput` (name, type, address, lat, lng inside India, optional phone); import takes `{ rows }` (up to 500, parsed from a CSV in the browser) and returns `infoSalonImportResult` with a reason for every skipped row (validation, or `already listed as …` when a salon with a very similar name exists within 150 m). Listings are stored VERIFIED with `infoOnly: true`, no owner and no queue: discovery cards carry `infoOnly`, `GET /salons/:id` returns `join.reason = SALON_NOT_ONBOARDED`, and `POST /salons/:id/queue/join` returns 422 SALON_NOT_ONBOARDED. DELETE archives the listing (audited). An admin onboards one by transferring it to the owner's phone (`POST /admin/salons/:id/transfer`), which clears `infoOnly`.

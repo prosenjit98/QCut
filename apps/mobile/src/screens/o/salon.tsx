@@ -101,6 +101,7 @@ function SalonBody() {
           <ListItem icon="images-outline" title={t('owner.photos')} subtitle={String(s.photos.length)} onPress={() => router.push('/o/photos')} />
           <ListItem icon="time-outline" title={t('owner.hoursTitle')} onPress={() => router.push('/o/hours')} />
           <ListItem icon="list-outline" title={t('owner.servicesTitle')} subtitle={String(s.services.length)} onPress={() => router.push('/o/services')} />
+          <ListItem icon="play-circle-outline" title={t('reels.ownerTitle')} subtitle={t('reels.rowHint')} onPress={() => router.push('/o/reels')} />
           <ListItem icon="options-outline" title={t('owner.queueSettings')} onPress={() => router.push('/o/settings')} />
         </Card>
       </Section>

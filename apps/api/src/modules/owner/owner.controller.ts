@@ -30,7 +30,8 @@ import { ConfigWriteService } from '../config/config-write.service';
 import { StorageService, UploadedFile as Upload } from '../storage/storage.service';
 import { draftView, newSalonCode, ownerSalonView, SALON_INCLUDE } from './salon.views';
 
-const MAX_PHOTOS = 6;
+/** One shop-front photo per salon (owner app and agent drafts alike). */
+const MAX_PHOTOS = 1;
 
 /** Owner salon setup (SAL-01..05, MAP-01), owner PIN (SAL-04) and owner config (SAL-05, BR-24). */
 @Roles('OWNER')
@@ -68,8 +69,6 @@ export class OwnerController {
     if (u.salonId) throw fail('SALON_EXISTS');
     const cfg = await this.cfg.forSalon(null);
     if (!cfg['salon_types.enabled'].includes(b.type)) throw fail('SALON_TYPE_DISABLED');
-    const area = await this.prisma.area.findUnique({ where: { id: b.areaId } });
-    if (!area || !area.enabled) throw fail('VALIDATION_FAILED', { path: 'areaId', issue: 'Unknown area' });
     const pinHash = await argonHash(b.ownerPin);
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
@@ -80,8 +79,6 @@ export class OwnerController {
             name: b.name,
             type: b.type,
             address: b.address,
-            areaId: b.areaId,
-            pinCode: b.pinCode,
             chairsTotal: b.chairsTotal,
             ownerPinHash: pinHash,
             phone: b.phone ?? null,
@@ -111,10 +108,6 @@ export class OwnerController {
     const b = parse(updateSalonRequestSchema, raw);
     requirePin(req, u);
     const s = await this.salonOrThrow(u);
-    if (b.areaId) {
-      const area = await this.prisma.area.findUnique({ where: { id: b.areaId } });
-      if (!area || !area.enabled) throw fail('VALIDATION_FAILED', { path: 'areaId', issue: 'Unknown area' });
-    }
     await this.prisma.salon.update({ where: { id: s.id }, data: { ...b } });
     return this.view(s.id);
   }
@@ -181,14 +174,21 @@ export class OwnerController {
   @Post('salon/photos')
   @HttpCode(200)
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 8 * 1024 * 1024 } }))
-  async addPhoto(@CurrentUser() u: Principal, @UploadedFile() file: Upload | undefined, @Body() body: { isShopFront?: string | boolean }) {
+  async addPhoto(@CurrentUser() u: Principal, @UploadedFile() file: Upload | undefined, @Req() req: Request) {
     const s = await this.salonOrThrow(u);
-    const count = await this.prisma.salonPhoto.count({ where: { salonId: s.id } });
-    if (count >= MAX_PHOTOS) throw fail('VALIDATION_FAILED', { path: 'file', issue: `At most ${MAX_PHOTOS} photos` });
+    const existing = await this.prisma.salonPhoto.findMany({ where: { salonId: s.id }, orderBy: { sortOrder: 'asc' } });
+    // At the limit the upload replaces the oldest photo(s); that removes a photo, so it needs the PIN like DELETE does.
+    const replaced = existing.length >= MAX_PHOTOS ? existing.slice(0, existing.length - MAX_PHOTOS + 1) : [];
+    if (replaced.length) requirePin(req, u);
     const key = await this.storage.saveImage(file, `salons/${s.id}`);
-    const shopFront = body?.isShopFront === true || body?.isShopFront === 'true';
-    if (shopFront) await this.prisma.salonPhoto.updateMany({ where: { salonId: s.id }, data: { isShopFront: false } });
-    await this.prisma.salonPhoto.create({ data: { salonId: s.id, storageKey: key, isShopFront: shopFront, sortOrder: count } });
+    const kept = existing.filter((p) => !replaced.includes(p));
+    // With a single photo allowed, the one photo is always the shop front (SAL-01 submit check).
+    const shopFront = !kept.some((p) => p.isShopFront);
+    await this.prisma.$transaction([
+      this.prisma.salonPhoto.deleteMany({ where: { id: { in: replaced.map((p) => p.id) } } }),
+      this.prisma.salonPhoto.create({ data: { salonId: s.id, storageKey: key, isShopFront: shopFront, sortOrder: existing.length } }),
+    ]);
+    for (const p of replaced) await this.storage.remove(p.storageKey);
     return this.view(s.id);
   }
 

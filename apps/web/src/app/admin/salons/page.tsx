@@ -3,7 +3,7 @@
 import { SALON_STATUSES, SALON_TYPES } from '@qcut/shared';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
-import { Card, Empty, Field, Input, PageHeader, Pagination, QueryState, Select, Spinner, StatusChip, Table } from '@/components/ui';
+import { Card, Chip, Empty, Field, Input, PageHeader, Pagination, QueryState, Select, Spinner, StatusChip, Table } from '@/components/ui';
 import { ago, dt, salonTypeLabel, titleCase } from '@/lib/format';
 import { useApi } from '@/lib/hooks';
 import type { AdminSalonList, AreasResponse } from '@/lib/types';
@@ -90,11 +90,11 @@ function SalonsInner() {
                     h: 'Area / zone',
                     c: (r) => (
                       <span>
-                        {r.areaName} <span className="text-xs text-muted">· {r.zoneName}</span>
+                        {r.areaName ?? '—'}{r.zoneName ? <span className="text-xs text-muted"> · {r.zoneName}</span> : null}
                       </span>
                     ),
                   },
-                  { h: 'Status', c: (r) => <StatusChip status={r.status} /> },
+                  { h: 'Status', c: (r) => (r.infoOnly ? <Chip tone="info">Info only</Chip> : <StatusChip status={r.status} />) },
                   { h: 'Submitted', c: (r) => (r.submittedAt ? <span title={dt(r.submittedAt)}>{ago(r.submittedAt)}</span> : <span className="text-muted">—</span>) },
                   { h: 'Created', c: (r) => dt(r.createdAt) },
                 ]}

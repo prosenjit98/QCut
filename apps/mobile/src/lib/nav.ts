@@ -13,14 +13,14 @@ export const navigationRef = createNavigationContainerRef<Record<string, object 
 /** Bottom-tab groups: `/c/explore` (customer), `/o/queue` (owner). */
 export const TAB_GROUPS: Record<string, string[]> = {
   c: ['explore', 'queue', 'history', 'account'],
-  o: ['queue', 'salon', 'feedback', 'more'],
+  o: ['queue', 'insights', 'salon', 'feedback', 'more'],
 };
 
 /** Stack route patterns (names of the root stack screens). */
 export const STACK_PATTERNS = [
   'intro', 'welcome', 'phone', 'otp', 'role', 'consent', 'privacy',
-  'salon/:id', 'join/:id', 'rate/:entryId', 'area',
-  'o/register', 'o/drafts', 'o/details', 'o/pin-location', 'o/photos', 'o/hours', 'o/services', 'o/settings', 'o/board',
+  'salon/:id', 'join/:id', 'rate/:entryId',
+  'o/register', 'o/drafts', 'o/details', 'o/pin-location', 'o/photos', 'o/hours', 'o/services', 'o/reels', 'o/settings', 'o/board',
   'o/pin-reset',
 ] as const;
 
@@ -97,7 +97,18 @@ export function flushPendingNavigation() {
   }
 }
 
+/**
+ * Replace the whole stack in one step (one navigation event instead of several back-to-back pushes, which
+ * React Navigation warns about while a transition is still running). Unknown hrefs are skipped.
+ */
+function resetTo(hrefs: Href[]) {
+  if (!navigationRef.isReady()) return;
+  const routes = hrefs.map(resolveHref).filter((t): t is Target => !!t && routeExists(t.name));
+  if (routes.length) navigationRef.dispatch(CommonActions.reset({ index: routes.length - 1, routes }));
+}
+
 export const router = {
+  resetTo,
   push: (href: Href) => run(href, 'push'),
   replace: (href: Href) => run(href, 'replace'),
   back: () => {

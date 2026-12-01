@@ -216,8 +216,7 @@ function Overview({ s }: { s: AdminSalonDetail }) {
           <KV
             items={[
               { k: 'Address', v: s.address },
-              { k: 'PIN code', v: s.pinCode },
-              { k: 'Area id', v: <span className="font-mono text-xs">{s.areaId}</span> },
+              { k: 'PIN code', v: s.pinCode ?? '—' },
               { k: 'Chairs', v: s.chairsTotal },
               { k: 'Owner', v: s.ownerPhoneMasked ?? 'No owner yet (agent draft)' },
               { k: 'Created by agent', v: s.createdByAgentId ? <span className="font-mono text-xs">{s.createdByAgentId}</span> : 'No' },

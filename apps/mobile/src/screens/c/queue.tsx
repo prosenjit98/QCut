@@ -3,6 +3,8 @@ import type { CustomerBanner, CustomerEntryView } from '@qcut/shared';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { OfflineBanner, StateChip } from '@/components/common';
+import { PopOnChange } from '@/components/Motion';
+import { WhileYouWait } from '@/components/WhileYouWait';
 import { toast } from '@/components/Toast';
 import { Banner, Button, Card, Empty, ErrorView, Loading, Row, Screen, T } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -95,7 +97,9 @@ export default function MyQueue() {
 
   return (
     <Screen title={t('tab.queue')} subtitle={q.data?.salonName ?? undefined} tabs banner={banners} onRefresh={() => q.refetch()} refreshing={q.isRefetching}>
-      <Card style={[{ alignItems: 'center', gap: 6, paddingVertical: 20 }, called && { backgroundColor: C.tealDeep, borderColor: C.tealDeep }]}>
+      {/* The token card pops when the line moves you up, gets called, or starts serving. */}
+      <PopOnChange trigger={`${e.state}:${e.called}:${e.position}`} radius={18} style={{ marginBottom: 12 }}>
+      <Card style={[{ alignItems: 'center', gap: 6, paddingVertical: 20, marginBottom: 0 }, called && { backgroundColor: C.tealDeep, borderColor: C.tealDeep }]}>
         <T variant="label" color={called ? C.white : undefined}>
           {t('queue.token')}
         </T>
@@ -136,6 +140,7 @@ export default function MyQueue() {
           </T>
         )}
       </Card>
+      </PopOnChange>
 
       {e.state === 'MISSED' && (
         <Card>
@@ -157,6 +162,8 @@ export default function MyQueue() {
           )}
         </View>
       )}
+
+      {(e.state === 'WAITING' || (e.state === 'NEAR' && !called)) && <WhileYouWait ahead={e.aheadEntries} active={!called} salonId={e.salonId} />}
 
       {!active && <Outcome e={e} />}
     </Screen>

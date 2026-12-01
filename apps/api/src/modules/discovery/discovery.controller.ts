@@ -28,7 +28,6 @@ import { photoViews, SALON_INCLUDE, SalonFull, serviceViews } from '../owner/sal
 import { StorageService } from '../storage/storage.service';
 
 const DAY = 86_400_000;
-const IN_AREA_KM = 8;
 
 /** Discovery and reference data (DSC-01..03, MAP-02, ADM-07 reads). */
 @Controller()
@@ -61,10 +60,11 @@ export class DiscoveryController {
       name: s.name,
       type: s.type,
       thumbnailUrl: shop ? this.storage.publicUrl(shop.storageKey) : null,
-      lat: s.lat ?? s.area.centroidLat,
-      lng: s.lng ?? s.area.centroidLng,
+      // Listed salons are always pinned (the query filters on lat / lng).
+      lat: s.lat ?? s.area?.centroidLat ?? 0,
+      lng: s.lng ?? s.area?.centroidLng ?? 0,
       distanceM: distanceM === null ? null : Math.round(distanceM),
-      areaName: s.area.name,
+      areaName: s.area?.name ?? null,
       womenKidsOnly: s.womenKidsOnly,
       status: summary.status,
       breakUntil: summary.breakUntil,
@@ -74,6 +74,7 @@ export class DiscoveryController {
       waitHighMin: summary.waitHighMin,
       rating: publicRating({ avg: s.ratingAvg, count: s.ratingCount }, cfg),
       openTill: open.open && open.closesAt ? istHm(open.closesAt) : null,
+      infoOnly: s.infoOnly,
     };
   }
 
@@ -85,46 +86,38 @@ export class DiscoveryController {
     const now = Date.now();
     const global = await this.cfg.forSalon(null);
     if (query.view === 'map' && !global['discovery.map.enabled']) throw fail('FEATURE_OFF', { flag: 'discovery.map.enabled' });
-    const areas = await this.prisma.area.findMany({ include: { zone: true } });
-    let center: LatLng;
-    let areaId: string | null = null;
-    let outOfArea: boolean;
-    const hasPoint = q.lat !== undefined && q.lng !== undefined;
-    if (hasPoint) {
-      center = { lat: q.lat!, lng: q.lng! };
-      // The nearest known area decides: in a zone that isn't live, or far from every area → out of area.
-      const ranked = areas
-        .filter((a) => a.enabled)
-        .map((a) => ({ a, d: haversineM(center, { lat: a.centroidLat, lng: a.centroidLng }) }))
-        .sort((x, y) => x.d - y.d);
-      areaId = ranked[0]?.a.id ?? null;
-      outOfArea = !ranked.length || !ranked[0].a.zone.enabled || ranked[0].d > IN_AREA_KM * 1000;
-    } else {
-      const a = areas.find((x) => x.id === q.areaId);
-      if (!a) throw fail('VALIDATION_FAILED', { path: 'areaId', issue: 'Unknown area' });
-      center = { lat: a.centroidLat, lng: a.centroidLng };
-      areaId = a.id;
-      outOfArea = !a.enabled || !a.zone.enabled;
+    // Open across India: no zones or areas gate discovery. With a point → salons within maxKm, nearest first.
+    // Without one (location off) → every listed salon, best rated first, narrowed by the name search.
+    // `areaId` from older app builds still centres the search on that area when it exists.
+    let center: LatLng | null = q.lat !== undefined && q.lng !== undefined ? { lat: q.lat, lng: q.lng } : null;
+    if (!center && q.areaId) {
+      const a = await this.prisma.area.findUnique({ where: { id: q.areaId } });
+      if (a) center = { lat: a.centroidLat, lng: a.centroidLng };
     }
+    const hasPoint = q.lat !== undefined && q.lng !== undefined;
     const maxKm = q.maxKm ?? 10;
-    const box = boundingBox(center, maxKm);
+    const box = center ? boundingBox(center, maxKm) : null;
     const statuses: SalonStatus[] = global['verification.required_before_listing'] ? ['VERIFIED'] : ['VERIFIED', 'SUBMITTED', 'CHANGES_REQUESTED'];
     const types = global['salon_types.enabled'].filter((t) => !q.type || t === q.type);
     const salons = await this.prisma.salon.findMany({
       where: {
         status: { in: statuses },
         type: { in: types },
-        lat: { gte: box.minLat, lte: box.maxLat },
-        lng: { gte: box.minLng, lte: box.maxLng },
-        area: { zone: { enabled: true } },
+        lat: box ? { gte: box.minLat, lte: box.maxLat } : { not: null },
+        lng: box ? { gte: box.minLng, lte: box.maxLng } : { not: null },
         ...(q.q ? { name: { contains: q.q, mode: 'insensitive' as const } } : {}),
       },
       include: SALON_INCLUDE,
+      // Without a point the list is national: cap the scan (pages of q.limit are cut from it below).
+      ...(center ? {} : { orderBy: [{ ratingAvg: { sort: 'desc' as const, nulls: 'last' as const } }, { name: 'asc' as const }], take: 500 }),
     });
-    const near = salons
-      .map((s) => ({ s, d: haversineM(center, { lat: s.lat!, lng: s.lng! }) }))
-      .filter((x) => x.d <= maxKm * 1000)
-      .sort((x, y) => x.d - y.d);
+    const c0 = center;
+    const near = c0
+      ? salons
+          .map((s) => ({ s, d: haversineM(c0, { lat: s.lat!, lng: s.lng! }) }))
+          .filter((x) => x.d <= maxKm * 1000)
+          .sort((x, y) => x.d - y.d)
+      : salons.map((s) => ({ s, d: 0 }));
     const rows = await this.cfg.rows(this.prisma, near.map((x) => x.s.id));
     const cfgs = new Map(near.map((x) => [x.s.id, this.cfg.resolveFrom(rows, x.s.id, now).values]));
     const snaps = await this.views.currentSnapshots(this.prisma, near.map((x) => ({ id: x.s.id, cutover: cfgs.get(x.s.id)!['queue.day_cutover'] })), now);
@@ -139,7 +132,7 @@ export class DiscoveryController {
     if (q.maxWaitMin !== undefined) cards = cards.filter((c) => c.waitLowMin !== null && c.waitLowMin <= q.maxWaitMin!);
     const offset = Math.max(0, Number(q.cursor) || 0);
     const page = cards.slice(offset, offset + q.limit);
-    return { items: page, nextCursor: offset + q.limit < cards.length ? String(offset + q.limit) : null, outOfArea, areaId };
+    return { items: page, nextCursor: offset + q.limit < cards.length ? String(offset + q.limit) : null, outOfArea: false, areaId: null };
   }
 
   /** DSC-03. A customer token adds the personal join hint (active entry, restriction, cooldown). */
@@ -171,12 +164,14 @@ export class DiscoveryController {
   }
 
   private async joinHint(s: SalonFull, cfg: ConfigValues, snap: QueueDaySnapshot | null, now: number, u: Principal | null) {
+    // Info-only listing: not onboarded, so no online joins (call or walk in).
+    if (s.infoOnly) return { available: false, reason: 'SALON_NOT_ONBOARDED' };
     if (!snap) return { available: false, reason: 'QUEUE_DAY_NOT_FOUND' };
     const customer = u?.role === 'CUSTOMER' ? u.id : null;
     const facts: JoinFacts = {
       salonStatus: s.status,
       salonTypeEnabled: cfg['salon_types.enabled'].includes(s.type),
-      zoneEnabled: s.area.zone.enabled,
+      zoneEnabled: true,
       customerHasActiveEntry: false,
       restrictedUntil: null,
       joinsLast24h: 0,

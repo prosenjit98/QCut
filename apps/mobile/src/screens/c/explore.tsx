@@ -22,7 +22,8 @@ const qs = (p: Record<string, string>) => Object.entries(p).map(([k, v]) => `${e
 const WAIT_OPTIONS = [15, 30, 60];
 
 /**
- * DSC-01 Explore list and DSC-02 map. Area from coarse location, or from QCut's area list when location is off.
+ * DSC-01 Explore list and DSC-02 map. Open anywhere in India: salons near the coarse location, or — when location is
+ * off — every listed salon across India (best rated first; the name search narrows it).
  * Filters: type, open now, distance (server) and "wait under" (client-side on the returned wait range). Refreshes on
  * pull and every 60 s; the first cards also get live `public` events (status, line, wait).
  */
@@ -33,7 +34,6 @@ export default function Explore() {
   const cfg = useClientConfig();
   const mapsKey = useMapsConfigured();
   const [loc, setLoc] = useState<{ lat: number; lng: number } | null>(null);
-  const [area, setArea] = useState<{ id: string; name: string } | null>(null);
   const [locState, setLocState] = useState<'pending' | 'ok' | 'off'>('pending');
   const [type, setType] = useState<SalonType | null>(null);
   const [openNow, setOpenNow] = useState(false);
@@ -57,7 +57,6 @@ export default function Explore() {
 
   useFocusEffect(
     useCallback(() => {
-      prefs.get<{ id: string; name: string } | null>('area', null).then(setArea);
       if (locState === 'pending') {
         prefs.get('askedLocation', false).then((asked) => {
           prefs.set('askedLocation', true);
@@ -71,7 +70,7 @@ export default function Explore() {
   if (loc && locState === 'ok') {
     params.lat = loc.lat.toFixed(4);
     params.lng = loc.lng.toFixed(4);
-  } else if (area) params.areaId = area.id;
+  }
   if (type) params.type = type;
   if (openNow) params.openNow = 'true';
   // The API defaults to 10 km; QCut's default is the join radius (`queue.join_radius_km`, 6 km, L4), sent explicitly.
@@ -81,7 +80,8 @@ export default function Explore() {
   if (mode === 'map') params.view = 'map';
   if (qDebounced.trim()) params.q = qDebounced.trim();
   params.limit = '30';
-  const ready = !!params.areaId || !!params.lat;
+  // Wait for the first location answer, then always search: with a point (nearby) or without (all of India).
+  const ready = locState !== 'pending';
   const path = ready ? `/discovery/salons?${qs(params)}` : null;
   const key = useMemo(() => ['discovery', path], [path]);
   const query = useApi<DiscoveryResponse>(key, path, { refetchInterval: 60_000 });
@@ -157,15 +157,8 @@ export default function Explore() {
           KM_OPTIONS.map((n) => <Chip key={`k${n}`} label={t('explore.within', { n })} icon={km === n ? 'navigate' : undefined} active={km === n} onPress={() => setMaxKm(n)} />)}
       </ChipRow>
       {locState === 'off' && (
-        <Banner
-          tone="info"
-          icon="location-outline"
-          text={area ? t('explore.locationOff', { area: area.name }) : t('explore.pickArea')}
-          action={area ? t('explore.changeArea') : t('explore.pickArea')}
-          onAction={() => router.push('/area')}
-        />
+        <Banner tone="info" icon="location-outline" text={t('explore.allIndia')} action={t('explore.useLocation')} onAction={() => locate(true)} />
       )}
-      {query.data?.outOfArea && <Banner tone="warn" icon="map-outline" text={t('queue.notInArea')} />}
       {!!mapNotice && <Banner tone="info" icon="map-outline" text={mapNotice} />}
       {mode === 'map' && mapAllowed && center && (
         <View>
@@ -181,18 +174,9 @@ export default function Explore() {
       <HeaderBar style={{ paddingBottom: S.md }}>
         <Row gap={12}>
           <View style={{ flex: 1 }}>
-            {locState !== 'ok' && area ? (
-              <Row gap={5} style={{ minHeight: 26 }}>
-                <Icon name="location" size={13} color={C.tealGlow} />
-                <T variant="label" color={C.tealGlow} numberOfLines={1} style={{ flexShrink: 1 }}>
-                  {area.name}
-                </T>
-              </Row>
-            ) : (
-              <View style={{ minHeight: 26, justifyContent: 'center' }}>
-                <Wordmark dark width={58} />
-              </View>
-            )}
+            <View style={{ minHeight: 26, justifyContent: 'center' }}>
+              <Wordmark dark width={58} />
+            </View>
             <T variant="h2" color={C.white} numberOfLines={2} style={{ fontSize: 22, lineHeight: lang === 'en' ? 28 : 32 }}>
               {t('explore.title')}
             </T>
@@ -227,17 +211,10 @@ export default function Explore() {
         />
       </HeaderBar>
       <OfflineBanner />
-      {!ready && locState !== 'pending' ? (
-        <View style={{ paddingHorizontal: S.lg, paddingTop: S.md }}>
-          {header}
-          <Empty icon="location-outline" title={t('explore.pickArea')} action={t('explore.pickArea')} onAction={() => router.push('/area')} />
-          <Button title={t('explore.useLocation')} tone="ghost" onPress={() => locate(true)} />
-        </View>
-      ) : (
-        <FlatList
+      <FlatList
           data={mode === 'list' ? items : []}
           keyExtractor={(s) => s.id}
-          renderItem={({ item }) => <SalonCard s={item} onPress={() => router.push(`/salon/${item.id}`)} />}
+          renderItem={({ item, index }) => <SalonCard s={item} index={index} onPress={() => router.push(`/salon/${item.id}`)} />}
           ListHeaderComponent={header}
           ListEmptyComponent={
             mode === 'map' ? undefined : query.isLoading || locState === 'pending' ? (
@@ -261,7 +238,6 @@ export default function Explore() {
           removeClippedSubviews
           keyboardShouldPersistTaps="handled"
         />
-      )}
     </View>
   );
 }

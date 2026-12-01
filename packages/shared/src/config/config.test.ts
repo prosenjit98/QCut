@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { CONFIG_CATALOGUE, CONFIG_DEFAULTS, EXPOSED_CONFIG_KEYS, FEATURE_FLAG_KEYS, OWNER_EDITABLE_KEYS } from './catalogue';
-import { clientConfig, resolveConfig, validateAdminConfigWrite, validateOwnerConfigWrite } from './resolve';
+import { clientConfig, PRESENCE_STEP_KEYS, presenceStepsInOrder, resolveConfig, validateAdminConfigWrite, validateOwnerConfigWrite } from './resolve';
 
 describe('§4.9 catalogue', () => {
-  it('has exactly the 21 admin-exposed keys with PRD defaults', () => {
-    expect(EXPOSED_CONFIG_KEYS).toHaveLength(21);
+  it('has exactly the 25 admin-exposed keys with PRD defaults', () => {
+    // 21 from the PRD, engagement.reels.enabled, and the 3 salon response buffer steps (presence.*).
+    expect(EXPOSED_CONFIG_KEYS).toHaveLength(25);
+    expect(EXPOSED_CONFIG_KEYS).toEqual(expect.arrayContaining(['presence.ping_after_min', 'presence.freeze_after_min', 'presence.join_block_after_min']));
     expect(CONFIG_DEFAULTS['queue.join_radius_km']).toBe(6);
     expect(CONFIG_DEFAULTS['queue.missed_grace_min']).toBe(5);
     expect(CONFIG_DEFAULTS['queue.day_cutover']).toBe('04:00');
@@ -21,6 +23,14 @@ describe('§4.9 catalogue', () => {
     expect(nextDay.sort()).toEqual(['queue.day_cutover', 'salon_types.enabled']);
     expect(FEATURE_FLAG_KEYS).toContain('discovery.map.enabled');
     expect(FEATURE_FLAG_KEYS).toContain('feedback.enabled');
+    expect(FEATURE_FLAG_KEYS).toContain('engagement.reels.enabled');
+  });
+  it('salon response buffer: per-salon allowed, defaults in order, out-of-order rejected', () => {
+    for (const k of PRESENCE_STEP_KEYS) expect(validateAdminConfigWrite(k, 'SALON', 7).ok, k).toBe(true);
+    expect(presenceStepsInOrder(CONFIG_DEFAULTS)).toBe(true);
+    expect(presenceStepsInOrder({ ...CONFIG_DEFAULTS, 'presence.freeze_after_min': 3 })).toBe(true);
+    expect(presenceStepsInOrder({ ...CONFIG_DEFAULTS, 'presence.freeze_after_min': 2 })).toBe(false);
+    expect(presenceStepsInOrder({ ...CONFIG_DEFAULTS, 'presence.join_block_after_min': 4 })).toBe(false);
   });
   it('every default is inside its own bounds', () => {
     for (const d of CONFIG_CATALOGUE) expect(validateAdminConfigWrite(d.key, 'GLOBAL', d.default).ok, d.key).toBe(true);

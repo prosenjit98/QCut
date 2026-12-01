@@ -1,11 +1,11 @@
 'use client';
 
-import type { ConfigDefinition } from '@qcut/shared';
+import { PRESENCE_STEP_KEYS, type ConfigDefinition } from '@qcut/shared';
 import { useMemo, useState } from 'react';
 import { ConfigHistoryTable, DefBadges, DiffTable, nextDayNote, SectionTitle, SourceChip, ValueInput, type DiffRow } from '@/components/config-editor';
 import { Button, Card, Checkbox, Chip, ConfirmDialog, cx, ErrorBox, Notice, PageHeader, QueryState, Tabs } from '@/components/ui';
 import { api } from '@/lib/api';
-import { EXPOSED_DEFS, formatValue, groupDefs, sameValue, toWireValue, TUNABLE_DEFS, validateValue } from '@/lib/config';
+import { defFor, EXPOSED_DEFS, formatValue, groupDefs, orderForSave, presenceOrderError, sameValue, toWireValue, TUNABLE_DEFS, validateValue } from '@/lib/config';
 import { dtFull } from '@/lib/format';
 import { useApi, useToast } from '@/lib/hooks';
 import type { ConfigEffectiveItem, ConfigEffectiveResponse, ConfigHistoryResponse } from '@/lib/types';
@@ -83,12 +83,26 @@ function GlobalValues() {
     if (sameValue(v, baseline) && d.locked === before.locked) return [];
     return [{ key, before, after: { value: v, locked: d.locked } }];
   });
-  const errors = Object.entries(drafts).flatMap(([key, d]) => {
-    if (d.reset) return [];
+  // Value each salon response step would have after saving (draft, reset → default, else current).
+  const stepAfter = (key: (typeof PRESENCE_STEP_KEYS)[number]) => {
+    const d = drafts[key];
     const def = [...EXPOSED_DEFS, ...TUNABLE_DEFS].find((x) => x.key === key)!;
-    const e = validateValue(key, 'GLOBAL', toWireValue(def, d.value));
-    return e ? [{ key, e }] : [];
-  });
+    if (!d) return Number(byKey.get(key)?.value ?? def.default);
+    return Number(d.reset ? def.default : toWireValue(def, d.value));
+  };
+  const orderError = PRESENCE_STEP_KEYS.some((k) => drafts[k])
+    ? presenceOrderError({ 'presence.ping_after_min': stepAfter('presence.ping_after_min'), 'presence.freeze_after_min': stepAfter('presence.freeze_after_min'), 'presence.join_block_after_min': stepAfter('presence.join_block_after_min') })
+    : null;
+  const errors = [
+    ...Object.entries(drafts).flatMap(([key, d]) => {
+      if (d.reset) return [];
+      const def = [...EXPOSED_DEFS, ...TUNABLE_DEFS].find((x) => x.key === key)!;
+      const e = validateValue(key, 'GLOBAL', toWireValue(def, d.value));
+      return e ? [{ key, e }] : [];
+    }),
+    // Shown on each step row the admin edited.
+    ...(orderError ? PRESENCE_STEP_KEYS.filter((k) => drafts[k]).map((k) => ({ key: k as string, e: orderError })) : []),
+  ];
 
   const setDraft = (def: ConfigDefinition, patch: Partial<Draft>) =>
     setDrafts((cur) => {
@@ -105,7 +119,9 @@ function GlobalValues() {
 
   const saveAll = async (note: string) => {
     const failed: { key: string; error: unknown }[] = [];
-    for (const c of changes) {
+    const current = (key: string) => Number(byKey.get(key)?.value ?? defFor(key)?.default ?? 0);
+    const ordered = orderForSave(changes, (c) => (c.after.reset ? Number(defFor(c.key)?.default ?? 0) : Number(c.after.value)), current);
+    for (const c of ordered) {
       try {
         if (c.after.reset) await api(`/admin/config/global/${encodeURIComponent(c.key)}`, { method: 'DELETE', body: { note } });
         else await api(`/admin/config/global/${encodeURIComponent(c.key)}`, { method: 'PUT', body: { value: c.after.value, locked: c.after.locked, note } });

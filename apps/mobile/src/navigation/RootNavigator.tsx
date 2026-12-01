@@ -15,7 +15,6 @@ import Otp from '@/screens/auth/otp';
 import Phone from '@/screens/auth/phone';
 import Role from '@/screens/auth/role';
 import Welcome from '@/screens/auth/welcome';
-import AreaPicker from '@/screens/c/area';
 import Join from '@/screens/c/join';
 import Rate from '@/screens/c/rate';
 import SalonPage from '@/screens/c/salon';
@@ -28,6 +27,7 @@ import Photos from '@/screens/o/photos';
 import PinLocation from '@/screens/o/pin-location';
 import PinReset from '@/screens/o/pin-reset';
 import RegisterSalon from '@/screens/o/register';
+import Reels from '@/screens/o/reels';
 import Services from '@/screens/o/services';
 import Settings from '@/screens/o/settings';
 import { CustomerTabs, OwnerTabs } from './tabs';
@@ -38,7 +38,7 @@ const Stack = createNativeStackNavigator();
 const AUTH: Record<string, ComponentType> = { intro: Intro, welcome: Welcome, phone: Phone, otp: Otp, role: Role, consent: Consent, privacy: Privacy };
 
 /** Customer stack (one role per number: owners never see these, §2.1). */
-const CUSTOMER: Record<string, ComponentType> = { c: CustomerTabs, 'salon/:id': SalonPage, 'join/:id': Join, 'rate/:entryId': Rate, area: AreaPicker, privacy: Privacy };
+const CUSTOMER: Record<string, ComponentType> = { c: CustomerTabs, 'salon/:id': SalonPage, 'join/:id': Join, 'rate/:entryId': Rate, privacy: Privacy };
 
 const OWNER: Record<string, ComponentType> = {
   o: OwnerTabs,
@@ -49,6 +49,7 @@ const OWNER: Record<string, ComponentType> = {
   'o/photos': Photos,
   'o/hours': Hours,
   'o/services': Services,
+  'o/reels': Reels,
   'o/settings': Settings,
   'o/board': BoardMode,
   'o/pin-reset': PinReset,

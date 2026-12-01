@@ -37,6 +37,9 @@ import { ViewsService } from './views.service';
 
 const DAY = 86_400_000;
 type Tx = Prisma.TransactionClient;
+/** Geographic centre of India: stand-in salon location before the on-site pin (no area). */
+const INDIA_CENTRE = { lat: 20.5937, lng: 78.9629 };
+
 type SalonRow = Prisma.SalonGetPayload<{ include: { area: { include: { zone: true } } } }>;
 
 export interface CmdCtx {
@@ -344,8 +347,14 @@ export class QueueService {
             id: randomUUID(),
             salonId: salon.id,
             salonType: salon.type,
-            // Before the on-site pin exists, the area centroid stands in (walk-in queue works before verification).
-            salonLocation: salon.lat !== null && salon.lng !== null ? { lat: salon.lat, lng: salon.lng } : { lat: salon.area.centroidLat, lng: salon.area.centroidLng },
+            // Before the on-site pin exists, the legacy area centroid (or, with no area, the centre of India) stands in:
+            // the walk-in queue works before verification, and app joins far from the stand-in are refused anyway.
+            salonLocation:
+              salon.lat !== null && salon.lng !== null
+                ? { lat: salon.lat, lng: salon.lng }
+                : salon.area
+                  ? { lat: salon.area.centroidLat, lng: salon.area.centroidLng }
+                  : INDIA_CENTRE,
             salonStatus: salon.status,
             businessDate,
             chairsTotal: salon.chairsTotal,

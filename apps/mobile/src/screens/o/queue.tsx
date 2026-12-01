@@ -3,6 +3,7 @@ import { businessDateFor, hoursForBusinessDate, OWNER_REMOVAL_REASONS, type Boar
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { EmptyChairScene, FadeIn, HaircutScene, PopOnChange } from '@/components/Motion';
 import { toast } from '@/components/Toast';
 import { Badge, Banner, Button, Card, Chip, ErrorView, Icon, Input, Loading, Row, Sheet, Stepper, T } from '@/components/ui';
 import { setBoardMode, useBoard, useCommands } from '@/lib/board';
@@ -101,18 +102,20 @@ function Console({ boardMode }: { boardMode: boolean }) {
 
   // Chairs are FREE or BUSY only (PRD v0.5): a call never reserves a chair. Called people are listed in "Up next"
   // with their grace countdown and take whichever chair is free when they arrive (Start → lowest free chair).
-  const chairStrip = (
-    <View>
-      <Row wrap gap={10}>
-        {b.chairs.map((c) => {
+  // Chairs in explicit rows (no flex-wrap): each row stretches its tiles to one height, so a free tile's scene can fill
+  // the space next to a busy tile. Short last rows are padded with empty slots so every tile keeps the same width.
+  const stripWidth = wide ? (width - 28 - 16) / 2 : width - 28;
+  const cols = Math.max(1, Math.min(b.chairs.length, Math.floor((stripWidth + 10) / ((wide ? 200 : 150) + 10))));
+  const tiles = b.chairs.map((c) => {
           // BUSY chairs: the entry is in `board.serving` (version, label, party, services, startedAt).
           const serving = c.active && c.state === 'BUSY';
           const row = serving && c.entryId ? b.serving.find((r) => r.id === c.entryId) ?? null : null;
+          // A chair turning busy (or getting a new customer) pops with a teal ring; turning free, with a green one.
           return (
+            <PopOnChange key={c.number} trigger={`${c.active}:${c.state}:${c.entryId ?? ''}`} ringColor={serving ? C.teal : C.ok} radius={R.card} style={{ flex: 1 }}>
             <View
-              key={c.number}
               style={[
-                { flexGrow: 1, flexBasis: wide ? 200 : 150, minWidth: 140, borderRadius: R.card, padding: 12, gap: 6, borderWidth: 2, ...SHADOW.card },
+                { flexGrow: 1, borderRadius: R.card, padding: 12, gap: 6, borderWidth: 2, ...SHADOW.card },
                 !c.active ? { backgroundColor: C.line, borderColor: C.line, opacity: 0.6 } : serving ? { backgroundColor: C.white, borderColor: C.tealDeep } : { backgroundColor: C.okSoft, borderColor: C.ok },
               ]}
             >
@@ -121,14 +124,48 @@ function Console({ boardMode }: { boardMode: boolean }) {
                 <T variant="h3" style={{ flex: 1 }}>
                   {t('chair.label', { chair: c.number })}
                 </T>
+                {/* "More" for the person in the chair sits in the header, so the busy tile stays short. */}
+                {c.active && serving && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('console.more')}
+                    disabled={disabled || !row}
+                    onPress={() => row && setSheet({ kind: 'entry', row })}
+                    hitSlop={8}
+                    style={({ pressed }) => ({
+                      width: 40,
+                      height: 32,
+                      marginVertical: -4,
+                      borderRadius: 12,
+                      borderWidth: 1.5,
+                      borderColor: C.tealDeep,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: pressed ? C.tealSoft : C.white,
+                      opacity: disabled || !row ? 0.4 : 1,
+                    })}
+                  >
+                    <Icon name="ellipsis-horizontal" size={20} color={C.tealDeep} />
+                  </Pressable>
+                )}
               </Row>
               {!c.active ? (
                 <T variant="small">{t('console.inactive')}</T>
               ) : serving ? (
                 <>
-                  <T variant="h2" style={boardMode ? { fontSize: 30, lineHeight: 38 } : undefined}>
-                    {t('console.busy', { token: c.token })}
-                  </T>
+                  <HaircutScene height={boardMode ? 130 : 88} style={{ marginVertical: 2 }} />
+                  {/* Token and minutes in the chair share one line to keep the busy tile short. */}
+                  <Row>
+                    <T variant="h2" style={[{ flex: 1 }, boardMode ? { fontSize: 30, lineHeight: 38 } : null]}>
+                      {t('console.busy', { token: c.token })}
+                    </T>
+                    {(row?.startedAt ?? c.since) != null && (
+                      <Row gap={4}>
+                        <Icon name="time-outline" size={16} color={C.muted} />
+                        <T variant="small">{t('console.elapsed', { min: Math.max(0, Math.floor((now - (row?.startedAt ?? c.since)!) / 60_000)) })}</T>
+                      </Row>
+                    )}
+                  </Row>
                   <T variant="small" bold color={C.text}>
                     {[
                       row ? rowLabel(row) : c.label,
@@ -138,7 +175,6 @@ function Console({ boardMode }: { boardMode: boolean }) {
                       .filter(Boolean)
                       .join(' · ')}
                   </T>
-                  {(row?.startedAt ?? c.since) != null && <T variant="small">{t('console.elapsed', { min: Math.max(0, Math.floor((now - (row?.startedAt ?? c.since)!) / 60_000)) })}</T>}
                   <Button
                     title={t('action.done')}
                     icon="checkmark-done"
@@ -147,12 +183,15 @@ function Console({ boardMode }: { boardMode: boolean }) {
                     loading={pending === `done:${c.entryId}`}
                     onPress={() => c.entryId && run(`done:${c.entryId}`, `/owner/queue/entries/${c.entryId}/done`, row ? ev(row) : {})}
                   />
-                  <Button title={t('console.more')} tone="ghost" small disabled={disabled || !row} onPress={() => row && setSheet({ kind: 'entry', row })} />
                 </>
               ) : (
                 <>
+                  <EmptyChairScene height={boardMode ? 130 : 88} style={{ marginVertical: 2, flexGrow: 1 }} />
                   <T variant="h2" color={C.okText}>
                     {t('chair.FREE')}
+                  </T>
+                  <T variant="small" color={C.okText}>
+                    {t('console.readyNext')}
                   </T>
                   {!b.autoCall && b.status !== 'CLOSED' && b.openChairs > 0 && (
                     <Button title={t('action.callNext')} icon="megaphone-outline" big disabled={disabled || !!b.breakUntil} loading={pending === 'callNext'} onPress={() => run('callNext', '/owner/queue/call-next')} />
@@ -160,9 +199,20 @@ function Console({ boardMode }: { boardMode: boolean }) {
                 </>
               )}
             </View>
+            </PopOnChange>
           );
-        })}
-      </Row>
+        });
+  const chairRows = Array.from({ length: Math.ceil(tiles.length / cols) }, (_, i) => tiles.slice(i * cols, i * cols + cols));
+  const chairStrip = (
+    <View style={{ gap: 10 }}>
+      {chairRows.map((row, i) => (
+        <View key={i} style={{ flexDirection: 'row', alignItems: 'stretch', gap: 10 }}>
+          {row}
+          {Array.from({ length: cols - row.length }, (_, k) => (
+            <View key={`pad${k}`} style={{ flex: 1 }} />
+          ))}
+        </View>
+      ))}
     </View>
   );
 

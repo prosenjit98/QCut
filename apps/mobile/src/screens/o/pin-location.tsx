@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { pinFixAcceptable, type LocationFixInput, type OwnerSalonView } from '@qcut/shared';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator } from 'react-native';
-import { MiniMap } from '@/components/SalonMap';
+import { LivePinMap } from '@/components/SalonMap';
 import { toast } from '@/components/Toast';
 import { Banner, Button, Card, Row, Screen, T } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -78,7 +78,7 @@ export default function PinLocation() {
             </T>
             {fix.mock && <T color={C.badText}>{t('owner.pinMock')}</T>}
             {!good && !fix.mock && <T variant="small">{t('owner.pinTooPoor', { m: fix.accuracyM })}</T>}
-            {mapsKey && <MiniMap key={`${fix.lat.toFixed(5)},${fix.lng.toFixed(5)}`} lat={fix.lat} lng={fix.lng} style={{ marginTop: 10 }} />}
+            {mapsKey && <LivePinMap lat={fix.lat} lng={fix.lng} accuracyM={fix.accuracyM} style={{ marginTop: 10 }} />}
           </>
         ) : (
           <Row>

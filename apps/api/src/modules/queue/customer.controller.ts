@@ -49,7 +49,8 @@ export class CustomerQueueController {
     return {
       salonStatus: c.salon.status,
       salonTypeEnabled: c.cfg['salon_types.enabled'].includes(c.salon.type),
-      zoneEnabled: c.salon.area.zone.enabled,
+      // Open anywhere in India: zones no longer gate joins.
+      zoneEnabled: true,
       customerHasActiveEntry: active > 0,
       restrictedUntil: restriction ? restriction.until.getTime() : null,
       joinsLast24h: joins24h,
@@ -66,6 +67,8 @@ export class CustomerQueueController {
     const idem = idempotency(req, b);
     const salon = await this.prisma.salon.findUnique({ where: { id: salonId } });
     if (!salon || salon.status === 'DRAFT') throw fail('SALON_NOT_FOUND');
+    // Info-only listings (added by QCut, not onboarded) never take online joins.
+    if (salon.infoOnly) throw fail('SALON_NOT_ONBOARDED');
     const logRefusal = (code: string) =>
       this.prisma.joinAttempt
         .create({ data: { userId: u.id, salonId, outcome: code, noFix: !b.fix, accuracyM: b.fix ? Math.round(b.fix.accuracyM) : null } })

@@ -57,8 +57,6 @@ export class AgentController {
     const b = parse(draftSalonCreateRequestSchema, raw);
     const cfg = await this.cfg.forSalon(null);
     if (!cfg['salon_types.enabled'].includes(b.type)) throw fail('SALON_TYPE_DISABLED');
-    const area = await this.prisma.area.findUnique({ where: { id: b.areaId } });
-    if (!area || !area.enabled) throw fail('VALIDATION_FAILED', { path: 'areaId', issue: 'Unknown area' });
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         const s = await this.prisma.salon.create({
@@ -70,8 +68,6 @@ export class AgentController {
             name: b.name,
             type: b.type,
             address: b.address,
-            areaId: b.areaId,
-            pinCode: b.pinCode,
             chairsTotal: b.chairsTotal,
             privacyBoard: b.type === 'FEMALE',
             status: 'DRAFT',
